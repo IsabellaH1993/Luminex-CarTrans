@@ -63,9 +63,11 @@ table_Grem2 <- table_Grem2 %>%
 table_Grem2 <- table_Grem2 %>%
   mutate(label = factor(date_clean, levels = unique(date_clean)))
 
+
 ggplot(table_Grem2, aes(x = label, y = grem2)) +
   geom_point(size=4, col="red") +
-  labs(x = "Date", y = "Grem2") +
+  labs(x = "Date", y = "Grem2",
+       caption = "*Runs 06.11.2026: first runs with 1:10 dilution") +
   theme_classic() +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
