@@ -45,6 +45,8 @@ suppressPackageStartupMessages({
   library(gridExtra)
   library(grid)
   library(ggpattern)
+  # Statistics
+  library(mice)
 })
 
 ```
@@ -57,41 +59,32 @@ basedir <- here ()
 ```{r import datasets, include=FALSE}
 # Import Luminex Data
   
-  table_lum_healthy <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_Healthy_all.xlsx"))  
+  table_lum_healthy <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_Healthy_all.xlsx"), na.strings = c("NA", "na", ""))  
 
-  table_lum_CarTrans_V0<- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V0_all.xlsx")) 
+  table_lum_CarTrans_V0<- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V0_all.xlsx"), na.strings = c("NA", "na", "")) 
    
-  table_lum_CarTrans_V1<- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V1_all.xlsx")) 
+  table_lum_CarTrans_V1<- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V1_all.xlsx"), na.strings = c("NA", "na", "")) 
   
-  table_lum_CarTrans_V2 <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V2_all.xlsx"))
+  table_lum_CarTrans_V2 <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V2_all.xlsx"), na.strings = c("NA", "na", ""))
   
-  table_lum_CarTrans_V3 <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V3_all.xlsx"))
+  table_lum_CarTrans_V3 <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V3_all.xlsx"), na.strings = c("NA", "na", ""))
   
-  table_lum_CarTrans_V4 <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_V4_all.xlsx"))
+  table_lum_CarTrans_V4 <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_V4_all.xlsx"), na.strings = c("NA", "na", ""))
   
-  table_lum_CarTrans_V5 <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_V5_all.xlsx"))
+  table_lum_CarTrans_V5 <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_V5_all.xlsx"), na.strings = c("NA", "na", ""))
   
-table_lum_CarTrans_VX <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_VX_all.xlsx"))
-
-# Delete ATG_EMB column
-table_lum_healthy     <- table_lum_healthy     %>% select(-ATG_EMB1_3)
-table_lum_CarTrans_V0 <- table_lum_CarTrans_V0 %>% select(-ATG_EMB1_3)
-table_lum_CarTrans_V1 <- table_lum_CarTrans_V1 %>% select(-ATG_EMB1_3)
-table_lum_CarTrans_V2 <- table_lum_CarTrans_V2 %>% select(-ATG_EMB1_3)
-table_lum_CarTrans_V3 <- table_lum_CarTrans_V3 %>% select(-ATG_EMB1_3)
-
+table_lum_CarTrans_VX <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_VX_all.xlsx"), na.strings = c("NA", "na", ""))
 
 # Combine Tables
-  table_lum_CarTrans_overall <- rbind(table_lum_CarTrans_V0, table_lum_CarTrans_V1, table_lum_CarTrans_V2, table_lum_CarTrans_V3, table_lum_CarTrans_V4, table_lum_CarTrans_V5, table_lum_CarTrans_VX, table_lum_healthy)%>%
-mutate(across(-c(Study_ID, Visit, ISHLT_1990, ISHLT_2004, Class_Sup), ~{
-        x <- as.numeric(as.character(.))  
-      })) %>% 
+  table_lum_CarTrans_overall <- dplyr::bind_rows(lapply(list(table_lum_healthy, table_lum_CarTrans_V0, table_lum_CarTrans_V1, table_lum_CarTrans_V2, table_lum_CarTrans_V3, table_lum_CarTrans_V4, table_lum_CarTrans_V5, table_lum_CarTrans_VX),
+           function(d) mutate(d, across(everything(), as.character)))) %>%
+    mutate(across(CCL11:Grem2, ~ as.numeric(gsub(",", ".", .x))))%>%
+    select(-any_of(c("ISHLT_2004", "ISHLT_1990","ATG_EMB1_3", "Transplantation_risk", "Class_Sup"))) %>%
     filter(!Study_ID %in% c("CarTrans-Long-45", "CarTrans-Long-51", "CarTrans-Healthy-35", "CarTrans-Healthy-40", "CarTrans-Healthy-41", "CarTrans-Healthy-42", "CarTrans-Healthy-43", "CarTrans-Healthy-44", "CarTrans-Healthy-45", "CarTrans-Healthy-46", "CarTrans-Healthy-47", "CarTrans-Healthy-48","CarTrans-Healthy-49", "CarTrans-Healthy-50")) #Exclude unmeasured samples
 ```
 
 ```{r clean overall table, include=FALSE}
 table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
-  select(-ISHLT_1990, -ISHLT_2004, -Class_Sup, -Transplantation_risk)%>%
   filter(!(Study_ID == "CarTrans-Long-47" & Visit == "V5" |
            Study_ID == "CarTrans-Long-48" & Visit == "V5"|
            Study_ID == "CarTrans-Long-48" & Visit == "V5"|
@@ -103,9 +96,21 @@ table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
            ))
 ```
 
+```{r}
+# Impute missing values
+  imputed_data <- mice(table_lum_CarTrans_overall, m = 5, method = 'pmm', maxit = 5, seed = 123)
+
+# Check the imputed data
+  densityplot(imputed_data, col=c("grey", "blue"), pch = c(1, 20))
+  
+# Create a data set with the observed and completed data
+  table_lum_CarTrans_imp <- complete(imputed_data, 1)
+
+```
+
 ```{r prep metadata, include=FALSE}
 # Rename visits in overall table
-table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
   mutate(
     Visit = as.character(Visit),
     Visit = case_when(
@@ -123,14 +128,14 @@ table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
   )
 
 # Assign unique sample IDs for each study ID
-table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
   mutate(Sample_ID = paste(Study_ID, Visit, sep = "_"))
 
 # Create annotation table
-table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
   mutate(Timepoint= case_when(grepl("^VX", Visit) ~ "Rejection Context",TRUE ~ Visit))
 
-list_Timepoint <- table_lum_CarTrans_overall %>%dplyr::select(Sample_ID, Visit, Timepoint)
+list_Timepoint <- table_lum_CarTrans_imp %>%dplyr::select(Sample_ID, Visit, Timepoint)
 
  list_Timepoint$Timepoint = factor(list_Timepoint$Timepoint,levels = c("Healthy","Baseline","Week 1","Week 2","Month 1-3","Month 4-6","Month 12", "Rejection Context")) 
 
@@ -168,7 +173,7 @@ list_Timepoint <- list_Timepoint[, c("Timepoint"), drop = FALSE]
 # IL2R
 ```{r}
 #Prep dataframe
-df_il2r <- table_lum_CarTrans_overall %>%
+df_il2r <- table_lum_CarTrans_imp %>%
   dplyr::select(Study_ID, Timepoint, Visit, IL2R)
 
 ```

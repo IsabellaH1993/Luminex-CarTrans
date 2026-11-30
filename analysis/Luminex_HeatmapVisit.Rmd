@@ -44,6 +44,8 @@ suppressPackageStartupMessages({
   library(gridExtra)
   library(grid)
   library(ggpattern)
+  # Statistics
+  library(mice)
 })
 
 ```
@@ -56,41 +58,33 @@ basedir <- here ()
 ```{r import datasets, include=FALSE}
 # Import Luminex Data
   
-  table_lum_healthy <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_Healthy_all.xlsx"))  
+  table_lum_healthy <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_Healthy_all.xlsx"), na.strings = c("NA", "na", ""))  
 
-  table_lum_CarTrans_V0<- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V0_all.xlsx")) 
+  table_lum_CarTrans_V0<- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V0_all.xlsx"), na.strings = c("NA", "na", "")) 
    
-  table_lum_CarTrans_V1<- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V1_all.xlsx")) 
+  table_lum_CarTrans_V1<- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V1_all.xlsx"), na.strings = c("NA", "na", "")) 
   
-  table_lum_CarTrans_V2 <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V2_all.xlsx"))
+  table_lum_CarTrans_V2 <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V2_all.xlsx"), na.strings = c("NA", "na", ""))
   
-  table_lum_CarTrans_V3 <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V3_all.xlsx"))
+  table_lum_CarTrans_V3 <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V3_all.xlsx"), na.strings = c("NA", "na", ""))
   
-  table_lum_CarTrans_V4 <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_V4_all.xlsx"))
+  table_lum_CarTrans_V4 <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_V4_all.xlsx"), na.strings = c("NA", "na", ""))
   
-  table_lum_CarTrans_V5 <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_V5_all.xlsx"))
+  table_lum_CarTrans_V5 <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_V5_all.xlsx"), na.strings = c("NA", "na", ""))
   
-table_lum_CarTrans_VX <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_VX_all.xlsx"))
-
-# Delete ATG_EMB column
-table_lum_healthy     <- table_lum_healthy     %>% select(-ATG_EMB1_3)
-table_lum_CarTrans_V0 <- table_lum_CarTrans_V0 %>% select(-ATG_EMB1_3)
-table_lum_CarTrans_V1 <- table_lum_CarTrans_V1 %>% select(-ATG_EMB1_3)
-table_lum_CarTrans_V2 <- table_lum_CarTrans_V2 %>% select(-ATG_EMB1_3)
-table_lum_CarTrans_V3 <- table_lum_CarTrans_V3 %>% select(-ATG_EMB1_3)
+table_lum_CarTrans_VX <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_VX_all.xlsx"), na.strings = c("NA", "na", ""))
 
 
 # Combine Tables
-table_lum_CarTrans_overall <- rbind(table_lum_CarTrans_V0, table_lum_CarTrans_V1, table_lum_CarTrans_V2, table_lum_CarTrans_V3, table_lum_CarTrans_V4, table_lum_CarTrans_V5, table_lum_CarTrans_VX, table_lum_healthy)%>%
-    mutate(across(-c(Study_ID, Visit), ~{
-        x <- as.numeric(as.character(.))  
-      })) %>% 
+table_lum_CarTrans_overall <- dplyr::bind_rows(lapply(list(table_lum_healthy, table_lum_CarTrans_V0, table_lum_CarTrans_V1, table_lum_CarTrans_V2, table_lum_CarTrans_V3, table_lum_CarTrans_V4, table_lum_CarTrans_V5, table_lum_CarTrans_VX),
+           function(d) mutate(d, across(everything(), as.character)))) %>%
+    mutate(across(CCL11:Grem2, ~ as.numeric(gsub(",", ".", .x))))%>%
+    select(-any_of(c("ATG_EMB1_3", "Transplantation_risk", "Class_Sup", "ISHLT_1990", "ISHLT_2004"))) %>%
     filter(!Study_ID %in% c("CarTrans-Long-45", "CarTrans-Long-51", "CarTrans-Healthy-35", "CarTrans-Healthy-40", "CarTrans-Healthy-41", "CarTrans-Healthy-42", "CarTrans-Healthy-43", "CarTrans-Healthy-44", "CarTrans-Healthy-45", "CarTrans-Healthy-46", "CarTrans-Healthy-47", "CarTrans-Healthy-48","CarTrans-Healthy-49", "CarTrans-Healthy-50")) #Exclude unmeasured samples
 ```
 
 ```{r clean overall table}
 table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
-  select(-ISHLT_1990, -ISHLT_2004, -Class_Sup, -Transplantation_risk)%>%
   filter(!(Study_ID == "CarTrans-Long-47" & Visit == "V5" |
            Study_ID == "CarTrans-Long-48" & Visit == "V5"|
            Study_ID == "CarTrans-Long-48" & Visit == "V5"|
@@ -102,9 +96,21 @@ table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
            ))
 ```
 
+```{r}
+# Impute missing values
+  imputed_data <- mice(table_lum_CarTrans_overall, m = 5, method = 'pmm', maxit = 5, seed = 123)
+
+# Check the imputed data
+# densityplot(imputed_data, col=c("grey", "blue"), pch = c(1, 20))
+  
+# Create a data set with the observed and completed data
+  table_lum_CarTrans_imp <- complete(imputed_data, 1)
+
+```
+
 ```{r prep metadata}
 # Rename visits in overall table
-table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
   mutate(
     Visit = as.character(Visit),
     Visit = case_when(
@@ -122,16 +128,16 @@ table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
   )
 
 # Assign unique sample IDs for each study ID
-table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
   mutate(Sample_ID = paste(Study_ID, Visit, sep = "_"))
 ```
 
 ```{r r heatmap, fig.height =9, fig.width=13, out.width="100%"}
 # Create annotation table
-table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
   mutate(Timepoint= case_when(grepl("^VX", Visit) ~ "Rejection Context",TRUE ~ Visit))
 
-list_Timepoint <- table_lum_CarTrans_overall %>%dplyr::select(Sample_ID, Visit, Timepoint)
+list_Timepoint <- table_lum_CarTrans_imp %>%dplyr::select(Sample_ID, Visit, Timepoint)
 
  list_Timepoint$Timepoint = factor(list_Timepoint$Timepoint,levels = c("Healthy","Baseline","Week 1","Week 2","Month 1-3","Month 4-6","Month 12", "Rejection Context")) 
 
@@ -139,21 +145,21 @@ rownames(list_Timepoint) <- list_Timepoint$Sample_ID
 list_Timepoint <- list_Timepoint[, c("Timepoint"), drop = FALSE]  #,"Visit" add Visit into c() to get two factor grouping of overall visits groups and keep also all visits
 
 # Remove metadata columns
-table_lum_CarTrans_overall_01 <- table_lum_CarTrans_overall %>%
+table_lum_CarTrans_01 <- table_lum_CarTrans_imp %>%
   dplyr::select(-Study_ID, -Visit, -Sample_ID)
 
 # Convert Data Table to Data Frame
-  table_lum_CarTrans_overall_01 <- as.data.frame(table_lum_CarTrans_overall_01)
+  table_lum_CarTrans_01 <- as.data.frame(table_lum_CarTrans_01)
   
 # Select preserved cytokines
-#  table_lum_CarTrans_overall_01 <- table_lum_CarTrans_overall_01 %>%
+#  table_lum_CarTrans_01 <- table_lum_CarTrans_01 %>%
 #                              dplyr::select(HGF, IL2R, CXCL9, CXCL10, CXCL8, IL6, CCL3, CCL4)
 
 # Transpose Data Table
-  table_lum_CarTrans_overall_01_t <- t(table_lum_CarTrans_overall_01)
+  table_lum_CarTrans_01_t <- t(table_lum_CarTrans_01)
 
 ## Column Annotations
-  colnames(table_lum_CarTrans_overall_01_t) <- table_lum_CarTrans_overall$Sample_ID
+  colnames(table_lum_CarTrans_01_t) <- table_lum_CarTrans_imp$Sample_ID
 
 
 ## Row Annotations
@@ -161,7 +167,7 @@ table_lum_CarTrans_overall_01 <- table_lum_CarTrans_overall %>%
     list_parameter_groups <- openxlsx::read.xlsx(file.path(basedir,"data", "Grouping of Luminex Marker.xlsx"))
 
   # Create list with Columns of data table
-    list_parameter_datatable <- as.data.frame(rownames(table_lum_CarTrans_overall_01_t))
+    list_parameter_datatable <- as.data.frame(rownames(table_lum_CarTrans_01_t))
                                 colnames(list_parameter_datatable) <- "Parameter"
 
   # Merge to match the order of parameters
@@ -184,23 +190,23 @@ table_lum_CarTrans_overall_01 <- table_lum_CarTrans_overall %>%
   list_parameter_groups_03 <- as.character(list_parameter_groups_02$Parameter)
 
 # Reorder Data Table based on the new ordered list
-  table_lum_CarTrans_overall_01_t_ordered <- as.data.frame(table_lum_CarTrans_overall_01_t)
-  table_lum_CarTrans_overall_01_t_ordered <- table_lum_CarTrans_overall_01_t[list_parameter_groups_03, ]
+  table_lum_CarTrans_01_t_ordered <- as.data.frame(table_lum_CarTrans_01_t)
+  table_lum_CarTrans_01_t_ordered <- table_lum_CarTrans_01_t[list_parameter_groups_03, ]
 
 # Convert it back to matrix
-  table_lum_CarTrans_overall_01_t_ordered <- as.matrix(table_lum_CarTrans_overall_01_t_ordered)
+  table_lum_CarTrans_01_t_ordered <- as.matrix(table_lum_CarTrans_01_t_ordered)
 
 #Convert back to numeric
-  table_lum_CarTrans_overall_01_t_ordered <- matrix(
-    as.numeric(trimws(table_lum_CarTrans_overall_01_t_ordered)),
-    nrow = nrow(table_lum_CarTrans_overall_01_t_ordered),
-    dimnames = dimnames(table_lum_CarTrans_overall_01_t_ordered))
+  table_lum_CarTrans_01_t_ordered <- matrix(
+    as.numeric(trimws(table_lum_CarTrans_01_t_ordered)),
+    nrow = nrow(table_lum_CarTrans_01_t_ordered),
+    dimnames = dimnames(table_lum_CarTrans_01_t_ordered))
   
 # Log Transform 
-  table_lum_CarTrans_overall_01_t_ordered <- log2(table_lum_CarTrans_overall_01_t_ordered)
+  table_lum_CarTrans_01_t_ordered <- log2(table_lum_CarTrans_01_t_ordered)
   
 # Scale 
-  table_lum_CarTrans_overall_01_t_ordered <- t(apply(table_lum_CarTrans_overall_01_t_ordered, 1, scale))
+  table_lum_CarTrans_01_t_ordered <- t(apply(table_lum_CarTrans_01_t_ordered, 1, scale))
 
   
 # Create Cohort Label Colors of Annotations in heatmap
@@ -245,7 +251,7 @@ table_lum_CarTrans_overall_01 <- table_lum_CarTrans_overall %>%
                             col = list(Grouping = ann_colors$Grouping))
 
 # Create Heatmap
-  heatmap_lum <- Heatmap(table_lum_CarTrans_overall_01_t_ordered, 
+  heatmap_lum <- Heatmap(table_lum_CarTrans_01_t_ordered, 
                          name = "Expression",  
                          col = circlize::colorRamp2(c(-5, 0, 5), c("blue", "white", "red")),  
                          cluster_rows = TRUE,  
@@ -270,7 +276,7 @@ list_Timepoint$Visit <- factor(list_Timepoint$Timepoint,levels = c("Healthy", "B
 
 
 # Create Heatmap split by visits
-  heatmap_lum_split <- Heatmap(table_lum_CarTrans_overall_01_t_ordered, 
+  heatmap_lum_split <- Heatmap(table_lum_CarTrans_01_t_ordered, 
                          name = "Expression",  
                          col = circlize::colorRamp2(c(-5, 0, 5), c("blue", "white", "red")),  
                          cluster_rows = TRUE,  
@@ -294,21 +300,21 @@ list_Timepoint$Visit <- factor(list_Timepoint$Timepoint,levels = c("Healthy", "B
 
 ```{r compute z score}
 #Define analytes
-analyte_cols <- setdiff(colnames(table_lum_CarTrans_overall), c("Study_ID", "Timepoint", "Sample_ID", "ISHLT_2004", "Visit"))
+analyte_cols <- setdiff(colnames(table_lum_CarTrans_imp), c("Study_ID", "Timepoint", "Sample_ID", "ISHLT_2004", "Visit"))
 
 # Log transform input values
-table_lum_CarTrans_overall_z <- table_lum_CarTrans_overall %>%
+table_lum_CarTrans_z <- table_lum_CarTrans_imp %>%
   mutate(across(all_of(analyte_cols), ~ log2(pmax(., 1))))
 
 # Calculate healthy mean and SD as reference
-healthy_ref <- table_lum_CarTrans_overall_z %>%
+healthy_ref <- table_lum_CarTrans_z %>%
   filter(Visit == "Healthy") %>%
   summarise(across(all_of(analyte_cols),
                    list(mean = ~mean(., na.rm = TRUE),
                         sd   = ~sd(., na.rm = TRUE))))
 
 # Calculate Z score
-z_data <- table_lum_CarTrans_overall_z
+z_data <- table_lum_CarTrans_z
 
 for (col in analyte_cols) {
   mu <- healthy_ref[[paste0(col, "_mean")]]

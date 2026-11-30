@@ -45,6 +45,8 @@ suppressPackageStartupMessages({
   library(gridExtra)
   library(grid)
   library(ggpattern)
+  # Statistics
+  library(mice)
 })
 
 ```
@@ -56,35 +58,29 @@ basedir <- here ()
 
 ```{r import datasets}
 # Import Luminex Data
-    table_lum_CarTrans_V1<- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V1_all.xlsx")) 
+    table_lum_CarTrans_V1<- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V1_all.xlsx"), na.strings = c("NA", "na", "")) 
   
-  table_lum_CarTrans_V2 <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V2_all.xlsx"))
+  table_lum_CarTrans_V2 <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V2_all.xlsx"), na.strings = c("NA", "na", ""))
   
-  table_lum_CarTrans_V3 <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V3_all.xlsx"))
+  table_lum_CarTrans_V3 <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V3_all.xlsx"), na.strings = c("NA", "na", ""))
   
-  table_lum_CarTrans_V4 <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_V4_all.xlsx"))
+  table_lum_CarTrans_V4 <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_V4_all.xlsx"), na.strings = c("NA", "na", ""))
   
-  table_lum_CarTrans_V5 <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_V5_all.xlsx"))
+  table_lum_CarTrans_V5 <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_V5_all.xlsx"), na.strings = c("NA", "na", ""))
   
-table_lum_CarTrans_VX <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_VX_all.xlsx"))
-
-# Delete ATG_EMB column
-table_lum_CarTrans_V1 <- table_lum_CarTrans_V1 %>% select(-ATG_EMB1_3)
-table_lum_CarTrans_V2 <- table_lum_CarTrans_V2 %>% select(-ATG_EMB1_3)
-table_lum_CarTrans_V3 <- table_lum_CarTrans_V3 %>% select(-ATG_EMB1_3)
+table_lum_CarTrans_VX <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_VX_all.xlsx"), na.strings = c("NA", "na", ""))
 
 
 # Combine Tables
-  table_lum_CarTrans_overall <- dplyr::bind_rows(
-      lapply(list(table_lum_CarTrans_V1, table_lum_CarTrans_V2, table_lum_CarTrans_V3, table_lum_CarTrans_V4, table_lum_CarTrans_V5, table_lum_CarTrans_VX),
+table_lum_CarTrans_overall <- dplyr::bind_rows(lapply(list(table_lum_CarTrans_V1, table_lum_CarTrans_V2, table_lum_CarTrans_V3, table_lum_CarTrans_V4, table_lum_CarTrans_V5, table_lum_CarTrans_VX),
              function(d) mutate(d, across(everything(), as.character)))) %>%
     mutate(across(CCL11:Grem2, ~ as.numeric(gsub(",", ".", .x)))) %>%
+    select(-any_of(c("ATG_EMB1_3", "Class_Sup"))) %>%
     filter(!Study_ID %in% c("CarTrans-Long-45", "CarTrans-Long-51", "CarTrans-Healthy-35", "CarTrans-Healthy-40", "CarTrans-Healthy-41", "CarTrans-Healthy-42", "CarTrans-Healthy-43", "CarTrans-Healthy-44", "CarTrans-Healthy-45", "CarTrans-Healthy-46", "CarTrans-Healthy-47", "CarTrans-Healthy-48","CarTrans-Healthy-49", "CarTrans-Healthy-50")) 
 ```
 
 ```{r clean overall table}
 table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
-  select(-Class_Sup)%>%
   filter(!(Study_ID == "CarTrans-Long-47" & Visit == "V5" |
            Study_ID == "CarTrans-Long-48" & Visit == "V5"|
            Study_ID == "CarTrans-Long-48" & Visit == "V5"|
@@ -96,9 +92,27 @@ table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
            ))
 ```
 
+```{r impute missing values}
+# Impute missing values exlcuding ISHLT grading
+ meth <- make.method(table_lum_CarTrans_overall)
+  meth[c("ISHLT_1990", "ISHLT_2004", "Transplantation_risk")] <- ""
+  
+# Exclude also from the prediciton matrix
+pred <- make.predictorMatrix(table_lum_CarTrans_overall)
+pred[, c("ISHLT_1990", "ISHLT_2004", "Transplantation_risk")] <- 0
+
+imputed_data <- mice(table_lum_CarTrans_overall, m = 5, method = meth, predictorMatrix = pred, maxit = 5, seed = 123)
+
+# Check the imputed data
+ densityplot(imputed_data, col=c("grey", "blue"), pch = c(1, 20))
+  
+# Create a data set with the observed and completed data
+  table_lum_CarTrans_imp <- complete(imputed_data, 1)
+```
+
 ```{r prep metadata, include=FALSE}
 # Rename visits in overall table
-table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
   mutate(
     Visit = as.character(Visit),
     Visit = case_when(
@@ -116,14 +130,14 @@ table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
   )
 
 # Assign unique sample IDs for each study ID
-table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
   mutate(Sample_ID = paste(Study_ID, Visit, sep = "_"))
 
 # Create annotation table
-table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
   mutate(Timepoint= case_when(grepl("^VX", Visit) ~ "Rejection Context",TRUE ~ Visit))
 
-list_Timepoint <- table_lum_CarTrans_overall %>%dplyr::select(Sample_ID, Visit, Timepoint)
+list_Timepoint <- table_lum_CarTrans_imp %>%dplyr::select(Sample_ID, Visit, Timepoint)
 
  list_Timepoint$Timepoint = factor(list_Timepoint$Timepoint,levels = c("Healthy","Baseline","Week 1","Week 2","Month 1-3","Month 4-6","Month 12", "Rejection Context")) 
 
@@ -168,7 +182,7 @@ grade_colors_2004 <- c(
 
 ```{r}
 # Define Rejection as ACR >=2R
-table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
   mutate(Rejection = case_when(
     ISHLT_2004 %in% c("ACR 2R", "ACR 3R") ~ "Rejection",
     ISHLT_2004 %in% c("ACR 0", "ACR 1R")  ~ "No rejection"
@@ -176,16 +190,16 @@ table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
   Rejection = factor(Rejection, levels = c("No rejection", "Rejection")))
 
 # Define analyte columns
-analytes <- setdiff(names(table_lum_CarTrans_overall),
+analytes <- setdiff(names(table_lum_CarTrans_imp),
                     c("Study_ID", "Visit", "Sample_ID", "Timepoint", "ISHLT_2004", "ISHLT_1990", "Rejection"))
 
-table(table_lum_CarTrans_overall$Timepoint, table_lum_CarTrans_overall$Rejection)
+table(table_lum_CarTrans_imp$Timepoint, table_lum_CarTrans_imp$Rejection)
 ```
 ```{r}
 volcano_rejection <- function(timepoints) {
 
   # Filter phase and keep only graded samples
-  data_phase <- table_lum_CarTrans_overall %>%
+  data_phase <- table_lum_CarTrans_imp %>%
     filter(Timepoint %in% timepoints, !is.na(Rejection))
 
   # Wilcoxon test per parameter: Rejection vs. No rejection
@@ -310,7 +324,7 @@ comparison %>%
 # Comparison of rejection in early vs late phase
 
 # Filter for rejection timepoints
-data_rej <- table_lum_CarTrans_overall %>%
+data_rej <- table_lum_CarTrans_imp %>%
   filter(Rejection == "Rejection",
          Timepoint %in% c("Week 1", "Week 2", "Month 1-3",
                           "Month 4-6", "Month 12", "Rejection Context")) %>%
@@ -383,8 +397,8 @@ plot_rejection_phase <- function(data, title) {
       coef_rej <- summary(fit)$coefficients[2, ]
 
     # Y axis from the full table -> identical scale in early and late plots
-      max_y <- max(table_lum_CarTrans_overall[[p]], na.rm = TRUE) * 1.1
-      min_y <- min(table_lum_CarTrans_overall[[p]], na.rm = TRUE)
+      max_y <- max(table_lum_CarTrans_imp[[p]], na.rm = TRUE) * 1.1
+      min_y <- min(table_lum_CarTrans_imp[[p]], na.rm = TRUE)
       max_log10_limit <- 10^(ceiling(log10(max_y)))
       min_log10_limit <- 10^(floor(log10(min_y)))
       y_breaks <- 10^(seq(log10(min_log10_limit), log10(max_log10_limit), by = 1))
@@ -415,20 +429,20 @@ plot_rejection_phase <- function(data, title) {
 ```
 
 ```{r}
-plot_rejection_phase(table_lum_CarTrans_overall %>%
+plot_rejection_phase(table_lum_CarTrans_imp %>%
                        filter(Timepoint %in% c("Week 1", "Week 2", "Month 1-3"),
                               !is.na(Rejection)),
                      "Early phase (Week 1, Week 2, Month 1-3)")
 ```
 ```{r}
-plot_rejection_phase(table_lum_CarTrans_overall %>%
+plot_rejection_phase(table_lum_CarTrans_imp %>%
                        filter(Timepoint %in% c("Month 4-6", "Month 12", "Rejection Context"),
                               !is.na(Rejection)),
                      "Late phase (Month 4-6, Month 12, Rejection Context)")
 ```
 ```{r}
 
-table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
   filter(Timepoint %in% c("Week 1", "Week 2", "Month 1-3","Month 4-6", "Month 12", "Rejection Context")) 
 
 # Single plot: one analyte, one data set
@@ -440,8 +454,8 @@ plot_rejection_single <- function(data, p) {
     coef_rej <- summary(fit)$coefficients[2, ]
 
   # Y axis from the full table -> identical scale in early and late plots
-    max_y <- max(table_lum_CarTrans_overall[[p]], na.rm = TRUE) * 1.1
-    min_y <- min(table_lum_CarTrans_overall[[p]], na.rm = TRUE)
+    max_y <- max(table_lum_CarTrans_imp[[p]], na.rm = TRUE) * 1.1
+    min_y <- min(table_lum_CarTrans_imp[[p]], na.rm = TRUE)
     max_log10_limit <- 10^(ceiling(log10(max_y)))
     min_log10_limit <- 10^(floor(log10(min_y)))
     y_breaks <- 10^(seq(log10(min_log10_limit), log10(max_log10_limit), by = 1))
@@ -475,13 +489,13 @@ plot_rejection_phase <- function(data, title) {
 # Early and late side by side: one row per phase
 plot_early_late <- function(analytes_sel) {
   plots_early <- lapply(analytes_sel, function(p)
-    plot_rejection_single(table_lum_CarTrans_overall %>%
+    plot_rejection_single(table_lum_CarTrans_imp %>%
                             filter(Timepoint %in% c("Week 1", "Week 2", "Month 1-3"),
                                    !is.na(Rejection)), p) +
       ggtitle("Early phase"))
 
   plots_late <- lapply(analytes_sel, function(p)
-    plot_rejection_single(table_lum_CarTrans_overall %>%
+    plot_rejection_single(table_lum_CarTrans_imp %>%
                             filter(Timepoint %in% c("Month 4-6", "Month 12", "Rejection Context"),
                                    !is.na(Rejection)), p) +
       ggtitle("Late phase"))
@@ -497,7 +511,7 @@ plot_early_late(c("CXCL10", "PD_L1", "IL2R"))
 ```
 
 ```{r}
-data_phase <- table_lum_CarTrans_overall %>%
+data_phase <- table_lum_CarTrans_imp %>%
   filter(Timepoint %in% c("Week 1", "Week 2", "Month 1-3",
                           "Month 4-6", "Month 12", "Rejection Context"),
          !is.na(Rejection)) %>%
