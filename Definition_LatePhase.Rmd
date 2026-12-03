@@ -1,0 +1,512 @@
+---
+title: "Definition_LatePhase"
+author: "I. Hanka"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r clean environment}
+rm(list = ls())
+```
+
+```{r load libraries, echo=FALSE}
+suppressPackageStartupMessages({ 
+# Data handling
+  library(tidyverse)
+  library(data.table)
+  library(magrittr)
+  library(janitor)
+  library(here)
+  library(scales)
+  library(table1)
+  library(tableone)
+  library(flextable)
+  library(gtsummary)
+  library(openxlsx)
+  library(writexl)
+  library(readxl)
+  library(rstatix)
+  library(lmerTest)
+  # Visualization
+  library(ggplot2)    
+  library(ggpubr)
+  library(ggrepel)
+  library(ggbeeswarm)
+  library(ggcorrplot)
+  library(corrplot)
+  library(pheatmap)
+  library(ComplexHeatmap)
+  library(circlize)
+  library(RColorBrewer)
+  library(EnhancedVolcano)
+  library(plotly)
+  library(patchwork)
+  library(cowplot)
+  library(gridExtra)
+  library(grid)
+  library(ggpattern)
+  # Statistics
+  library(mice)
+  library(lme4)
+  library(lmerTest)
+  library(broom.mixed)
+})
+
+```
+
+```{r define filepath, include=FALSE}
+basedir <- here ()
+```
+
+
+```{r import datasets}
+# Import Luminex Data
+    table_lum_CarTrans_V1<- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V1_all.xlsx"), na.strings = c("NA", "na", "")) 
+  
+  table_lum_CarTrans_V2 <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V2_all.xlsx"), na.strings = c("NA", "na", ""))
+  
+  table_lum_CarTrans_V3 <- openxlsx::read.xlsx(file.path(basedir, "data", "Lum_CarTrans_V3_all.xlsx"), na.strings = c("NA", "na", ""))
+  
+  table_lum_CarTrans_V4 <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_V4_all.xlsx"), na.strings = c("NA", "na", ""))
+  
+  table_lum_CarTrans_V5 <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_V5_all.xlsx"), na.strings = c("NA", "na", ""))
+  
+table_lum_CarTrans_VX <- openxlsx::read.xlsx(file.path(basedir,"data", "Lum_CarTrans_VX_all.xlsx"), na.strings = c("NA", "na", ""))
+
+
+# Combine Tables
+table_lum_CarTrans_overall <- dplyr::bind_rows(lapply(list(table_lum_CarTrans_V1, table_lum_CarTrans_V2, table_lum_CarTrans_V3, table_lum_CarTrans_V4, table_lum_CarTrans_V5, table_lum_CarTrans_VX),
+             function(d) mutate(d, across(everything(), as.character)))) %>%
+    mutate(across(CCL11:Grem2, ~ as.numeric(gsub(",", ".", .x)))) %>%
+    select(-any_of(c("ATG_EMB1_3", "Class_Sup", "ISHLT_1990"))) %>%
+    filter(!Study_ID %in% c("CarTrans-Long-45", "CarTrans-Long-51", "CarTrans-Healthy-35", "CarTrans-Healthy-40", "CarTrans-Healthy-41", "CarTrans-Healthy-42", "CarTrans-Healthy-43", "CarTrans-Healthy-44", "CarTrans-Healthy-45", "CarTrans-Healthy-46", "CarTrans-Healthy-47", "CarTrans-Healthy-48","CarTrans-Healthy-49", "CarTrans-Healthy-50")) 
+```
+
+```{r clean overall table}
+table_lum_CarTrans_overall <- table_lum_CarTrans_overall %>%
+  filter(!(Study_ID == "CarTrans-Long-47" & Visit == "V5" |
+           Study_ID == "CarTrans-Long-48" & Visit == "V5"|
+           Study_ID == "CarTrans-Long-48" & Visit == "V5"|
+           Study_ID == "CarTrans-Long-49" & Visit == "V5"|
+           Study_ID == "CarTrans-Long-50" & Visit == "V2"|
+           Study_ID == "CarTrans-Long-50" & Visit == "V3"|
+           Study_ID == "CarTrans-Long-50" & Visit == "V4"|
+           Study_ID == "CarTrans-Long-50" & Visit == "V5"
+           ))
+```
+
+```{r impute missing values}
+# Impute missing values exlcuding ISHLT grading
+ meth <- make.method(table_lum_CarTrans_overall)
+  meth[c("ISHLT_2004", "Transplantation_risk")] <- ""
+  
+# Exclude also from the prediciton matrix
+pred <- make.predictorMatrix(table_lum_CarTrans_overall)
+pred[, c("ISHLT_2004", "Transplantation_risk")] <- 0
+
+imputed_data <- mice(table_lum_CarTrans_overall, m = 5, method = meth, predictorMatrix = pred, maxit = 5, seed = 123)
+
+# Check the imputed data
+ densityplot(imputed_data, col=c("grey", "blue"), pch = c(1, 20))
+  
+# Create a data set with the observed and completed data
+  table_lum_CarTrans_imp <- complete(imputed_data, 1)
+```
+
+```{r prep metadata}
+# Rename visits in overall table
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
+  mutate(
+    Visit = as.character(Visit),
+    Visit = case_when(
+    Visit == "V0" ~ "Baseline",
+    Visit == "V1" ~ "Week 1",
+    Visit == "V2" ~ "Week 2",
+    Visit == "V3" ~ "Month 1-3",
+    Visit == "V4" ~ "Month 4-6",
+    Visit == "V5" ~ "Month 12",
+    grepl("^VX", Visit) ~ Visit, #keep different X timepoints to not create duplicates
+    TRUE~Visit
+    ),
+    Visit = factor(Visit,levels = c("Baseline","Week 1","Week 2","Month 1-3","Month 4-6","Month 12", "VX1", "VX2", "VX3", "VX4")) 
+  )
+
+# Assign unique sample IDs for each study ID
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
+  mutate(Sample_ID = paste(Study_ID, Visit, sep = "_"))
+
+# Create annotation table
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
+  mutate(Timepoint= case_when(grepl("^VX", Visit) ~ "Rejection Context",TRUE ~ Visit))
+
+list_Timepoint <- table_lum_CarTrans_imp %>%dplyr::select(Sample_ID, Visit, Timepoint)
+
+ list_Timepoint$Timepoint = factor(list_Timepoint$Timepoint,levels = c("Baseline","Week 1","Week 2","Month 1-3","Month 4-6","Month 12", "Rejection Context")) 
+
+rownames(list_Timepoint) <- list_Timepoint$Sample_ID
+list_Timepoint <- list_Timepoint[, c("Timepoint"), drop = FALSE] 
+```
+
+```{r}
+  ann_colors <- list(
+   Visit = c(
+    "Baseline" = "#E0F7FA",
+    "Week 1" = "#B2EBF2",
+    "Week 2" = "#A8C7FF",
+    "Month 1-3" = "#4DD0E1",
+    "Month 4-6" = "#0097A7",
+    "Month 12" = "#1E3FA3",
+    "VX1" = "#FFCCCC",
+    "VX2" = "#FF9999",
+    "VX3" = "#FF6666",
+    "VX4" = "darkred"
+  ),
+  Timepoint = c(
+    "Baseline" = "#E0F7FA",
+    "Week 1" = "#B2EBF2",
+    "Week 2" = "#A8C7FF",
+    "Month 1-3" = "#4DD0E1",
+    "Month 4-6" = "#0097A7",
+    "Month 12" = "#1E3FA3",
+    "Rejection Context" = "#FF6B6B")
+)
+```
+
+# Changes early vs late phase
+```{r}
+# Log2 FC, each patient as it`s on reference
+
+#Define analytes
+analyte_cols <- setdiff(colnames(table_lum_CarTrans_imp),
+                        c("Study_ID", "Timepoint", "Sample_ID", "ISHLT_2004", "Visit", "Transplantation_risk"))
+
+fc_data <- table_lum_CarTrans_imp %>%
+  filter(Visit != "Healthy") %>%
+  # Log2 transform input values
+  mutate(across(all_of(analyte_cols), ~ log2(pmax(., 1)))) %>%
+  # Each patient's own early phase as reference -> log2 fold change
+  group_by(Study_ID) %>%
+  mutate(across(all_of(analyte_cols),
+                ~ . - mean(.[Timepoint %in% c("Week 1", "Week 2", "Month 1-3")],
+                           na.rm = TRUE))) %>%
+  ungroup() %>%
+  # Global score: analytes scaled to unit variance for averaging only
+  mutate(global_fc = rowMeans(across(all_of(analyte_cols), ~ . / sd(., na.rm = TRUE)),
+                              na.rm = TRUE),
+         Timepoint = factor(Timepoint,
+                            levels = c("Baseline", "Week 1", "Week 2", "Month 1-3",
+                                       "Month 4-6", "Month 12", "Rejection Context")))
+```
+
+```{r}
+ggplot(fc_data %>% filter(Timepoint %in% c("Month 4-6", "Month 12", "Rejection Context")),
+       aes(x = Timepoint, y = global_fc, group = Study_ID)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50") +
+  geom_line(alpha = 0.3) +
+  geom_point(alpha = 0.3) +
+  stat_summary(aes(group = 1), fun = mean, geom = "line", linewidth = 1.5, color = "red") +
+  stat_summary(aes(group = 1), fun = mean, geom = "point", size = 3, color = "red") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5),
+        plot.caption = element_text(hjust = 0), plot.caption.position = "plot") +
+  labs(title = "Late phase relative to early phase",
+       y = "Global fold change (vs patient-level early phase)",
+       caption = "*Mean of variance-scaled log2 fold changes across all analytes; 0 = no change from early phase")
+```
+```{r plot heatmap late phase, fig.width=5, fig.height=11}
+# Average log2 fold change per Timepoint (late phase only)
+heatmap_data <- fc_data %>%
+  filter(Timepoint %in% c("Month 4-6", "Month 12", "Rejection Context")) %>%
+  group_by(Timepoint) %>%
+  summarise(across(all_of(analyte_cols), ~ mean(., na.rm = TRUE))) %>%
+  as.data.frame()
+
+rownames(heatmap_data) <- heatmap_data$Timepoint
+
+# rows = analytes, columns = Timepoint
+heatmap_mat <- t(as.matrix(heatmap_data %>% select(-Timepoint)))
+
+
+# Plot
+Heatmap(heatmap_mat,
+  name = "Global Fold change",
+  col = colorRamp2(c(-3, 0, 3),c("blue", "white", "red")),
+  cluster_rows = TRUE,
+  cluster_columns = FALSE,
+  row_names_side = "right",
+  column_names_side = "top",
+  clustering_method_columns = "ward.D",
+  show_column_names = TRUE,
+  show_row_names = TRUE
+)
+```
+# Definition of rejection in the late stage
+Statistical method: rank-biserial correlation from Wilcoxon - scale-free: small absolute shift in a tightly regulated analyte can rank above a large shift in a noisy one
+One model per analyte - between-patient variance about 40-50%, pooled model would overestimate p-value
+Log-fold change cut-off set to 0 (1.5 cut-off value from transcriptomic datasets), ranking by evidence instead
+
+```{r}
+# Define Rejection as ACR >=2R
+table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
+  mutate(Rejection = case_when(
+    ISHLT_2004 %in% c("ACR 2R", "ACR 3R") ~ "Rejection",
+    ISHLT_2004 %in% c("ACR 0", "ACR 1R")  ~ "No rejection"
+  ),
+  Rejection = factor(Rejection, levels = c("No rejection", "Rejection")))
+
+# Define analyte columns
+analytes <- setdiff(names(table_lum_CarTrans_imp),
+                    c("Study_ID", "Visit", "Sample_ID", "Timepoint", "ISHLT_2004", "Rejection", "Transplantation_risk"))
+
+table(table_lum_CarTrans_imp$Timepoint, table_lum_CarTrans_imp$Rejection)
+```
+
+
+```{r}
+late_stat <- table_lum_CarTrans_imp %>%
+  filter(Timepoint %in% c("Month 4-6", "Month 12", "Rejection Context"), !is.na(Rejection)) %>%
+  pivot_longer(all_of(analytes), names_to = "Parameter", values_to = "Value") %>%
+  group_by(Parameter) %>%
+  group_modify(~ broom.mixed::tidy(
+    suppressMessages(lmer(log2(pmax(Value, 1)) ~ Rejection + (1 | Study_ID), data = .x)),
+    effects = "fixed")) %>%
+  ungroup() %>%
+  filter(term == "RejectionRejection") %>%
+  mutate(FDR = p.adjust(p.value, method = "BH")) %>%
+  arrange(p.value)
+```
+
+```{r}
+late_stat %>%
+  slice_head(n = 15) %>%
+  mutate(Parameter = forcats::fct_reorder(Parameter, estimate)) %>%
+  ggplot(aes(x = estimate, y = Parameter)) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "grey50") +
+  geom_errorbarh(aes(xmin = estimate - 1.96 * std.error,
+                     xmax = estimate + 1.96 * std.error), height = 0.2) +
+  geom_point(aes(fill = FDR < 0.05), shape = 21, size = 3.5, color = "black") +
+  scale_fill_manual(values = c(`TRUE` = "darkred", `FALSE` = "grey70")) +
+  theme_classic() +
+  labs(x = expression(Log[2]~"fold change (Rejection / No rejection)"), y = NULL)
+```
+# Correlation with cardiac damage/stress markers
+```{r import lab excel}
+# Import only lab data sheet from excel file
+table_lab_overall <- readxl::read_xlsx(
+  here("data", "RNAseq-CarTrans_Long_Clinical Data_ALL PATIENTS_Export.xlsx"),
+  sheet = "Lab Data",
+  col_names = TRUE
+)
+```
+
+```{r clean table_lab}
+#Previous labeling of EMB3 still gets imported, although it`s not visible in original excel
+# Remove double EMB 3 entries
+table_lab <- table_lab_overall %>%
+  dplyr::select(
+    -`Trop T EMB 3`,
+    -`CK total EMB 3`,
+    -`NT-proBNP EMB 3`,
+    -`CRP EMB 3`,
+    -`Leukozyten EMB 3`
+  )
+
+# -`Date of lab EMB 3` is not found
+
+# Remove _EMB6
+table_lab <- table_lab %>% dplyr::select(-ends_with("_EMB6")) #include EMB7 once the entries are updated
+
+# Rename ID to Study_ID for joining with Luminex
+table_lab <- table_lab %>% dplyr::rename("Study_ID"= "ID")
+```
+
+
+```{r prep lab}
+
+table_lab <- table_lab %>%
+  dplyr::select(-starts_with("Datelab_")) %>% #Exclude date of lab parameters for pivoting numeric values
+  mutate(across(matches("_(BL|EMB[0-9X]+)$"), as.numeric)) %>%
+  pivot_longer(cols = matches("_(BL|EMB[0-9X]+)$"),
+               names_to = c(".value", "Visit"),
+               names_pattern = "(.*)_(BL|EMB[0-9X]+)$") %>%
+  mutate(
+    Visit = recode(Visit,
+      "BL"    = "Baseline",
+      "EMB1"  = "Week 1",
+      "EMB2"  = "Week 2",
+      "EMB3"  = "Month 1-3",
+      "EMB4"  = "Month 4-6",
+      "EMB5"  = "Month 12",
+      "EMBX1" = "VX1",
+      "EMBX2" = "VX2",
+      "EMBX3" = "VX3",
+      "EMBX4" = "VX4"),
+    Visit = factor(Visit, levels = levels(table_lum_CarTrans_imp$Visit))
+  )
+
+```
+
+```{r}
+#Subset for late phases
+# Luminex tabel
+lum_late_phase <- table_lum_CarTrans_imp %>%
+  filter(Visit %in% c("Month 4-6", "Month 12", "VX1", "VX2", "VX3", "VX4")) 
+
+# Lab tabel
+lab_late_phase <- table_lab %>%
+  filter(Visit %in% c("Month 4-6", "Month 12", "VX1", "VX2", "VX3", "VX4")) 
+
+# Match Luminex and lab data per patient and visit
+  table_matched <- inner_join(lum_late_phase, lab_late_phase,
+                           by = c("Study_ID", "Visit"))
+
+```
+
+
+# NTproBNP
+
+```{r NTproBNP correlation, warning=FALSE, fig.height=10, fig.width=18}
+
+
+# Define lab parameter (y axis)
+  lab_param <- "NTproBNP"
+  lab_label <- "NTproBNP (log ng/l)"
+
+# Define Luminex analytes (x axis)
+  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "IL6", "HGF", "IL7", "IL9")
+  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "IL6 (log pg/ml)", "HGF (log pg/ml)", "IL7 (log pg/ml)", "IL9 (log pg/ml)")
+  names(analyte_labels) <- analytes
+
+# Order Timepoints
+table_matched <- table_matched %>%
+  mutate(Timepoint = factor(Timepoint, levels = c("Baseline", "Week 1", "Week 2", "Month 1-3","Month 4-6", "Month 12", "Rejection Context")),
+         across(all_of(c(analytes, lab_param)), ~ as.numeric(.x)))
+
+# Create list for plots
+  plots_list <- list()
+
+# Loop Correlation Plot
+  for (p in analytes) 
+    
+    {
+  
+      # Compute Spearman correlation
+        cor_test <- cor.test(table_matched[[p]], table_matched[[lab_param]], method = "spearman")
+        
+        # Mixed model: adjusted for timepoint and patient
+        fit <- lmer(as.formula(paste0("log10(", lab_param, ") ~ log10(", p, ") + Timepoint + (1 | Study_ID)")), data = table_matched)
+        coef_adj <- summary(fit)$coefficients[2, ]
+  
+      # Define x axis margins and breaks
+        max_x <- max(table_matched[[p]], na.rm = TRUE) * 1.1
+        min_x <- min(table_matched[[p]], na.rm = TRUE)
+        max_log10_limit <- 10^(ceiling(log10(max_x)))
+        min_log10_limit <- 10^(floor(log10(min_x)))
+        x_breaks <- 10^(seq(log10(min_log10_limit), log10(max_log10_limit), by = 1))
+  
+        
+      # Subtitel 
+        lbl <- paste0("rho = ", round(cor_test$estimate, 2),
+              "\nadjusted p", ifelse(coef_adj["Pr(>|t|)"] < 0.001, "< 0.001",
+                                     paste("=", signif(coef_adj["Pr(>|t|)"], 2))))
+      # Scatter plot with regression line
+        plot <- ggplot(table_matched, aes(x = .data[[p]], y = .data[[lab_param]])) +
+                geom_point(aes(fill = Timepoint), shape = 21, size = 2.5, color = "black",
+                           position = position_jitter(width = 0.05, height = 0)) +
+                geom_smooth(method = "lm", se = TRUE, color = "black") +
+                scale_fill_manual(values = ann_colors$Timepoint) +
+                scale_x_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE),
+                              expand = c(0.05, 0)) +
+                scale_y_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE)) +
+                theme_classic() +
+                theme(plot.subtitle = element_text(size = 11),
+                legend.title = element_text(size = 13),
+                legend.key.size = unit(0.8, "cm")) +
+                  guides(fill = guide_legend(override.aes = list(size = 4))) +
+                  labs(x = analyte_labels[[p]], y = lab_label, subtitle = lbl)
+        
+      # Store each plot
+        plots_list[[p]] <- plot
+
+  }
+
+# Combine plots to a panel
+  panel <- ggarrange(plotlist = plots_list, ncol = 2, nrow = 2,
+                     common.legend = TRUE, legend = "right")
+      
+  print(panel)
+```
+# Troponin
+
+```{r Troponin correlation, warning=FALSE, fig.height=10, fig.width=18}
+
+
+# Define lab parameter (y axis)
+  lab_param <- "TropT"
+  lab_label <- "Troponin (log ng/l)"
+
+# Define Luminex analytes (x axis)
+  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "IL6", "HGF", "IL7", "IL9")
+  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "IL6 (log pg/ml)", "HGF (log pg/ml)", "IL7 (log pg/ml)", "IL9 (log pg/ml)")
+  names(analyte_labels) <- analytes
+
+# Order Timepoints
+table_matched <- table_matched %>%
+  mutate(Timepoint = factor(Timepoint, levels = c("Baseline", "Week 1", "Week 2", "Month 1-3","Month 4-6", "Month 12", "Rejection Context")),
+         across(all_of(c(analytes, lab_param)), ~ as.numeric(.x)))
+
+# Create list for plots
+  plots_list <- list()
+
+# Loop Correlation Plot
+  for (p in analytes) 
+    
+    {
+  
+      # Compute Spearman correlation
+        cor_test <- cor.test(table_matched[[p]], table_matched[[lab_param]], method = "spearman")
+        
+        # Mixed model: adjusted for timepoint and patient
+        fit <- lmer(as.formula(paste0("log10(", lab_param, ") ~ log10(", p, ") + Timepoint + (1 | Study_ID)")), data = table_matched)
+        coef_adj <- summary(fit)$coefficients[2, ]
+  
+      # Define x axis margins and breaks
+        max_x <- max(table_matched[[p]], na.rm = TRUE) * 1.1
+        min_x <- min(table_matched[[p]], na.rm = TRUE)
+        max_log10_limit <- 10^(ceiling(log10(max_x)))
+        min_log10_limit <- 10^(floor(log10(min_x)))
+        x_breaks <- 10^(seq(log10(min_log10_limit), log10(max_log10_limit), by = 1))
+  
+        
+      # Subtitel 
+        lbl <- paste0("rho = ", round(cor_test$estimate, 2),
+              "\nadjusted p", ifelse(coef_adj["Pr(>|t|)"] < 0.001, "< 0.001",
+                                     paste("=", signif(coef_adj["Pr(>|t|)"], 2))))
+        
+      # Scatter plot with regression line
+        plot <- ggplot(table_matched, aes(x = .data[[p]], y = .data[[lab_param]])) +
+                geom_point(aes(fill = Timepoint), shape = 21, size = 2.5, color = "black",
+                           position = position_jitter(width = 0.05, height = 0)) +
+                geom_smooth(method = "lm", se = TRUE, color = "black") +
+                scale_fill_manual(values = ann_colors$Timepoint) +
+                scale_x_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE),
+                              expand = c(0.05, 0)) +
+                scale_y_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE)) +
+                theme_classic() +
+                theme(plot.subtitle = element_text(size = 11),
+                legend.title = element_text(size = 13),
+                legend.key.size = unit(0.8, "cm")) +
+                  guides(fill = guide_legend(override.aes = list(size = 4))) +
+                  labs(x = analyte_labels[[p]], y = lab_label, subtitle = lbl)
+        
+      # Store each plot
+        plots_list[[p]] <- plot
+
+  }
+
+# Combine plots to a panel
+  panel <- ggarrange(plotlist = plots_list, ncol = 2, nrow = 2,
+                     common.legend = TRUE, legend = "right")
+      
+  print(panel)
+```

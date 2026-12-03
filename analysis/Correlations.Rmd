@@ -241,8 +241,8 @@ table_lab <- table_lab %>%
   lab_label <- "NTproBNP (log ng/l)"
 
 # Define Luminex analytes (x axis)
-  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2")
-  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)")
+  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "CCL20", "HGF")
+  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "CCL20 (log pg/ml)", "HGF (log pg/ml)")
   names(analyte_labels) <- analytes
 
 # Order Timepoints
@@ -271,27 +271,27 @@ table_corr <- table_corr %>%
         max_log10_limit <- 10^(ceiling(log10(max_x)))
         min_log10_limit <- 10^(floor(log10(min_x)))
         x_breaks <- 10^(seq(log10(min_log10_limit), log10(max_log10_limit), by = 1))
-  
+        
+        # Subtitel 
+        lbl <- paste0("rho = ", round(cor_test$estimate, 2),
+              "\nadjusted p", ifelse(coef_adj["Pr(>|t|)"] < 0.001, "< 0.001",
+                                     paste("=", signif(coef_adj["Pr(>|t|)"], 2))))
+        
       # Scatter plot with regression line
         plot <- ggplot(table_corr, aes(x = .data[[p]], y = .data[[lab_param]])) +
                 geom_point(aes(fill = Timepoint), shape = 21, size = 2.5, color = "black",
                            position = position_jitter(width = 0.05, height = 0)) +
                 geom_smooth(method = "lm", se = TRUE, color = "black") +
                 scale_fill_manual(values = ann_colors$Timepoint) +
-                scale_x_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE), 
-                              limits = c(min_log10_limit, max_log10_limit),
-                              expand = c(0.05, 0), breaks = x_breaks) +
+                scale_x_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE),
+                              expand = c(0.05, 0)) +
                 scale_y_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE)) +
                 theme_classic() +
-                theme(legend.text  = element_text(size = 12),
+                theme(plot.subtitle = element_text(size = 11),
                 legend.title = element_text(size = 13),
                 legend.key.size = unit(0.8, "cm")) +
                   guides(fill = guide_legend(override.aes = list(size = 4))) +
-                labs(x = analyte_labels[[p]], y = lab_label) +
-                annotate("text", x = min_log10_limit, y = Inf,
-                label = paste0("rho = ", round(cor_test$estimate, 2),
-                "\nadjusted p", ifelse(coef_adj["Pr(>|t|)"] < 0.001, "< 0.001",
-                paste("=", signif(coef_adj["Pr(>|t|)"], 2)))),hjust = -0.1, vjust = 1.2, size = 4)
+                  labs(x = analyte_labels[[p]], y = lab_label, subtitle = lbl)
         
       # Store each plot
         plots_list[[p]] <- plot
@@ -314,8 +314,8 @@ table_corr <- table_corr %>%
   lab_label <- "CRP (log ng/l)"
 
 # Define Luminex analytes (x axis)
-  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2")
-  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)")
+  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "CCL20", "HGF")
+  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "CCL20 (log pg/ml)", "HGF (log pg/ml)")
   names(analyte_labels) <- analytes
   
 # Remove NA
@@ -346,26 +346,26 @@ table_corr <- table_corr %>%
         min_log10_limit <- 10^(floor(log10(min_x)))
         x_breaks <- 10^(seq(log10(min_log10_limit), log10(max_log10_limit), by = 1))
   
+        # Subtitel 
+        lbl <- paste0("rho = ", round(cor_test$estimate, 2),
+              "\nadjusted p", ifelse(coef_adj["Pr(>|t|)"] < 0.001, "< 0.001",
+                                     paste("=", signif(coef_adj["Pr(>|t|)"], 2))))
+        
       # Scatter plot with regression line
         plot <- ggplot(table_corr, aes(x = .data[[p]], y = .data[[lab_param]])) +
                 geom_point(aes(fill = Timepoint), shape = 21, size = 2.5, color = "black",
                            position = position_jitter(width = 0.05, height = 0)) +
                 geom_smooth(method = "lm", se = TRUE, color = "black") +
                 scale_fill_manual(values = ann_colors$Timepoint) +
-                scale_x_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE), 
-                              limits = c(min_log10_limit, max_log10_limit),
-                              expand = c(0.05, 0), breaks = x_breaks) +
+                scale_x_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE),
+                              expand = c(0.05, 0)) +
                 scale_y_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE)) +
                 theme_classic() +
-                theme(legend.text  = element_text(size = 12),
+                theme(plot.subtitle = element_text(size = 11),
                 legend.title = element_text(size = 13),
                 legend.key.size = unit(0.8, "cm")) +
                   guides(fill = guide_legend(override.aes = list(size = 4))) +
-                labs(x = analyte_labels[[p]], y = lab_label) +
-                annotate("text", x = min_log10_limit, y = Inf,
-                label = paste0("rho = ", round(cor_test$estimate, 2),
-                "\nadjusted p", ifelse(coef_adj["Pr(>|t|)"] < 0.001, "< 0.001",
-                paste("=", signif(coef_adj["Pr(>|t|)"], 2)))),hjust = -0.1, vjust = 1.2, size = 4)
+                  labs(x = analyte_labels[[p]], y = lab_label, subtitle = lbl)
         
       # Store each plot
         plots_list[[p]] <- plot
@@ -391,8 +391,8 @@ table_corr <- table_corr %>%
   lab_label <- "Troponin T (log ng/l)"
 
 # Define Luminex analytes (x axis)
-  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2")
-  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)")
+  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "CCL20", "HGF")
+  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "CCL20 (log pg/ml)", "HGF (log pg/ml)")
   names(analyte_labels) <- analytes
 
 # Create list for plots
@@ -417,28 +417,27 @@ table_corr <- table_corr %>%
         max_log10_limit <- 10^(ceiling(log10(max_x)))
         min_log10_limit <- 10^(floor(log10(min_x)))
         x_breaks <- 10^(seq(log10(min_log10_limit), log10(max_log10_limit), by = 1))
-  
+        
+        # Subtitel 
+        lbl <- paste0("rho = ", round(cor_test$estimate, 2),
+              "\nadjusted p", ifelse(coef_adj["Pr(>|t|)"] < 0.001, "< 0.001",
+                                     paste("=", signif(coef_adj["Pr(>|t|)"], 2))))
+        
       # Scatter plot with regression line
         plot <- ggplot(table_corr, aes(x = .data[[p]], y = .data[[lab_param]])) +
                 geom_point(aes(fill = Timepoint), shape = 21, size = 2.5, color = "black",
                            position = position_jitter(width = 0.05, height = 0)) +
                 geom_smooth(method = "lm", se = TRUE, color = "black") +
                 scale_fill_manual(values = ann_colors$Timepoint) +
-                scale_x_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE), 
-                              limits = c(min_log10_limit, max_log10_limit),
-                              expand = c(0.05, 0), breaks = x_breaks) +
+                scale_x_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE),
+                              expand = c(0.05, 0)) +
                 scale_y_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE)) +
                 theme_classic() +
-                theme(legend.text  = element_text(size = 12),
+                theme(plot.subtitle = element_text(size = 11),
                 legend.title = element_text(size = 13),
                 legend.key.size = unit(0.8, "cm")) +
-                guides(fill = guide_legend(override.aes = list(size = 4))) +
-                labs(x = analyte_labels[[p]], y = lab_label) +
-                annotate("text", x = min_log10_limit, y = Inf,
-                label = paste0("rho = ", round(cor_test$estimate, 2),
-                "\nadjusted p", ifelse(coef_adj["Pr(>|t|)"] < 0.001, "< 0.001",
-                paste("=", signif(coef_adj["Pr(>|t|)"], 2)))),hjust = -0.1, vjust = 1.2, size = 4)
-      
+                  guides(fill = guide_legend(override.aes = list(size = 4))) +
+                  labs(x = analyte_labels[[p]], y = lab_label, subtitle = lbl)
         
       # Store each plot
         plots_list[[p]] <- plot
@@ -476,8 +475,8 @@ Caviat: Spearman assumes independent tests!
 table_lum_CarTrans_imp$CXCL10 <- as.numeric(gsub(",", ".", table_lum_CarTrans_imp$CXCL10))
 
 # Define Luminex analytes (y axis)
-  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2")
-  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)")
+  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "CCL20", "HGF")
+  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "CCL20 (log pg/ml)", "HGF (log pg/ml)")
   names(analyte_labels) <- analytes
 
 # Create list for plots

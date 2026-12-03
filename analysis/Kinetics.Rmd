@@ -48,6 +48,9 @@ library(officer)
 library(boot)
 library(purrr)
 library(patchwork)
+#Statistics
+library(lme4)
+library(lmerTest)
 ```
 
 ```{r define path}
@@ -97,8 +100,11 @@ table_lab <- table_lab %>%
                                    "CarTrans-Long-018",
                                    "CarTrans-Long-019",
                                    "CarTrans-Long-020",
+                                   "CarTrans-Long-021",
                                    "CarTrans-Long-023",
                                    "CarTrans-Long-024",
+                                   "CarTrans-Long-032",
+                                   "CarTrans-Long-033",
                                    "CarTrans-Long-036",
                                    "CarTrans-Long-037")] <-NA
                 col}))
@@ -112,6 +118,7 @@ table_lab <- table_lab %>%
                                    "CarTrans-Long-005",
                                    "CarTrans-Long-006",
                                    "CarTrans-Long-014",
+                                   "CarTrans-Long-017",
                                    "CarTrans-Long-018")] <-NA
                 col}))
 
@@ -120,6 +127,7 @@ table_lab <- table_lab %>%
   mutate(across(contains("EMBX3"), function(col) { 
                 col[.data$ID%in% c("CarTrans-Long-002",
                                    "CarTrans-Long-004",
+                                   "CarTrans-Long-006",
                                    "CarTrans-Long-008")] <-NA
                 col}))
 
@@ -130,6 +138,10 @@ table_lab <- table_lab %>%
                 col}))
 ```
 
+```{r}
+# In all TropT, NTproBNP, CRP and Leukocytes Columns there are only 42 na - no imputation
+
+```
 
 
 # 1. NTproBNP Kinetics
@@ -139,8 +151,8 @@ table_lab_NTproBNP <- table_lab %>% dplyr::select(-NTproBNP_EMB6)
 
 ntpro_cols <- grep("^NTproBNP", colnames(table_lab_NTproBNP), value = TRUE)
 #Set NAs to numeric
-table_lab_NTproBNP <- table_lab_NTproBNP %>%mutate(across(all_of(ntpro_cols),~ as.numeric(str_replace_all(as.character(.), "[^0-9.]", ""))
-                                        ))
+table_lab_NTproBNP <- table_lab_NTproBNP %>%mutate(across(all_of(ntpro_cols),~ as.numeric(na_if(str_trim(tolower(as.character(.))), "na"))))
+
 
 #Prep dataframe
 df_long_NTproBNP <- table_lab_NTproBNP %>%
@@ -221,8 +233,7 @@ table_lab_TropT <- table_lab %>% dplyr::select(-TropT_EMB6)
 
 tropt_cols <- grep("^TropT", colnames(table_lab_TropT), value = TRUE)
 #Set NAs to numeric
-table_lab_TropT <- table_lab_TropT %>%mutate(across(all_of(tropt_cols),~ as.numeric(str_replace_all(as.character(.), "[^0-9.]", ""))
-                                        ))
+table_lab_TropT <- table_lab_TropT %>%mutate(across(all_of(tropt_cols),~ as.numeric(na_if(str_trim(tolower(as.character(.))), "na"))))
 
 #Prep dataframe
 df_long_TropT <- table_lab_TropT %>%
@@ -304,8 +315,8 @@ table_lab_CRP <- table_lab %>% dplyr::select(-CRP_EMB6)
 
 crp_cols <- grep("^CRP", colnames(table_lab_CRP), value = TRUE)
 #Set NAs to numeric
-table_lab_CRP <- table_lab_CRP %>%mutate(across(all_of(crp_cols),~ as.numeric(str_replace_all(as.character(.), "[^0-9.]", ""))
-                                        ))
+table_lab_CRP <- table_lab_CRP %>%mutate(across(all_of(crp_cols),~ as.numeric(na_if(str_trim(tolower(as.character(.))), "na"))))
+
 
 #Prep dataframe
 df_long_CRP <- table_lab_CRP %>%
@@ -387,8 +398,8 @@ table_lab_Leuc <- table_lab %>% dplyr::select(-Leukocytes_EMB6)
 
 leuc_cols <- grep("^Leukocytes", colnames(table_lab_Leuc), value = TRUE)
 #Set NAs to numeric
-table_lab_Leuc <- table_lab_Leuc %>%mutate(across(all_of(leuc_cols),~ as.numeric(str_replace_all(as.character(.), "[^0-9.]", ""))
-                                        ))
+table_lab_Leuc <- table_lab_Leuc %>%mutate(across(all_of(leuc_cols),~ as.numeric(na_if(str_trim(tolower(as.character(.))), "na"))))
+
 
 #Prep dataframe
 df_long_Leuc <- table_lab_Leuc %>%
@@ -469,3 +480,126 @@ print(p_Leuc)
   theme(legend.position = "bottom")
 ```
 
+# Test correlation of creatinine and NTproBNP + Troponin
+```{r}
+ ann_colors <- list(
+  Timepoint = c(
+    "Baseline" = "#E0F7FA",
+    "Week 1" = "#B2EBF2",
+    "Week 2" = "#A8C7FF",
+    "Month 1-3" = "#4DD0E1",
+    "Month 4-6" = "#0097A7",
+    "Month 12" = "#1E3FA3",
+    "Rejection" = "#FF6B6B")
+ )
+
+lab_long <- table_lab %>%
+  dplyr::select(ID, matches("^(NTproBNP|TropT|Creatinine)"), -matches("_EMB6$")) %>%
+  mutate(across(-ID, ~ as.numeric(na_if(str_trim(tolower(as.character(.))), "na")))) %>%
+  pivot_longer(-ID,
+               names_pattern = "^(NTproBNP|TropT|Creatinine)_(.*)$",
+               names_to = c(".value", "Timepoint")) %>%
+  mutate(Timepoint = factor(recode(Timepoint,
+    "BL" = "Baseline", "EMB1" = "Week 1", "EMB2" = "Week 2",
+    "EMB3" = "Month 1-3", "EMB4" = "Month 4-6", "EMB5" = "Month 12",
+    "EMBX1" = "Rejection", "EMBX2" = "Rejection",
+    "EMBX3" = "Rejection", "EMBX4" = "Rejection"),
+    levels = names(ann_colors$Timepoint)))
+```
+
+```{r}
+m_bnp  <- lmer(log(NTproBNP) ~ log(Creatinine) + Timepoint + (1 | ID), data = lab_long)
+m_trop <- lmer(log(TropT)    ~ log(Creatinine) + Timepoint + (1 | ID), data = lab_long)
+
+summary(m_bnp); summary(m_trop)
+```
+```{r}
+ggplot(lab_long, aes(x = Creatinine, y = NTproBNP)) +
+  geom_point(aes(fill = Timepoint), shape = 21, size = 2.5, color = "black",
+             position = position_jitter(width = 0.05, height = 0)) +
+  geom_smooth(method = "lm", se = TRUE, color = "black") +
+  scale_fill_manual(values = ann_colors$Timepoint) +
+  scale_x_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE),
+                expand = c(0.05, 0)) +
+  scale_y_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE)) +
+  theme_classic() +
+  theme(legend.text = element_text(size = 12),
+        legend.title = element_text(size = 13),
+        legend.key.size = unit(0.8, "cm")) +
+  guides(fill = guide_legend(override.aes = list(size = 4))) +
+  labs(x = "Creatinine (log, µmol/l)", y = "NT-proBNP (log, ng/l)")
+```
+```{r}
+ggplot(lab_long, aes(x = Creatinine, y = TropT)) +
+  geom_point(aes(fill = Timepoint), shape = 21, size = 2.5, color = "black",
+             position = position_jitter(width = 0.05, height = 0)) +
+  geom_smooth(method = "lm", se = TRUE, color = "black") +
+  scale_fill_manual(values = ann_colors$Timepoint) +
+  scale_x_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE),
+                expand = c(0.05, 0)) +
+  scale_y_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE)) +
+  theme_classic() +
+  theme(legend.text = element_text(size = 12),
+        legend.title = element_text(size = 13),
+        legend.key.size = unit(0.8, "cm")) +
+  guides(fill = guide_legend(override.aes = list(size = 4))) +
+  labs(x = "Creatinine (log, µmol/l)", y = "NT-proBNP (log, ng/l)")
+```
+# Creatinine early and late phases
+
+```{r}
+m_phase <- lmer(log(Creatinine) ~ I(Timepoint %in% c("Week 1", "Week 2", "Month 1-3")) +(1 | ID), data = dplyr::filter(lab_long, Timepoint != "Baseline"))
+summary(m_phase)
+
+coef_phase <- summary(m_phase)$coefficients[2, ]
+```
+
+```{r, fig.width=9, fig.height=6, out.width="100%"}
+ggplot(dplyr::filter(lab_long, Timepoint != "Baseline"),
+       aes(x = ifelse(Timepoint %in% c("Week 1", "Week 2", "Month 1-3"), "Early", "Late"),
+           y = Creatinine)) +
+  geom_boxplot(outlier.shape = NA, width = 0.5) +
+  geom_point(aes(fill = Timepoint), shape = 21, size = 2.5, color = "black",
+             position = position_jitter(width = 0.1, height = 0)) +
+  scale_fill_manual(values = ann_colors$Timepoint) +
+  scale_y_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE)) +
+  theme_classic() +
+  theme(legend.text = element_text(size = 12),
+        legend.title = element_text(size = 13),
+        legend.key.size = unit(0.8, "cm")) +
+  guides(fill = guide_legend(override.aes = list(size = 4))) +
+  labs(x = NULL, y = "Creatinine (log, µmol/l)", caption="*10% differene: early phase intercept 153 µmol/l, late phase 139 µmol/l") +
+  annotate("text", x = -Inf, y = Inf,
+           label = paste0("\nmixed model p ",ifelse(coef_phase["Pr(>|t|)"] < 0.001, "< 0.001",
+                                 paste("=", signif(coef_phase["Pr(>|t|)"], 2)))),
+           hjust = -0.015,vjust = 0.5, size = 4)
+```
+# NTproBNP early and late phases
+
+```{r}
+m_phase <- lmer(log(NTproBNP) ~ I(Timepoint %in% c("Week 1", "Week 2", "Month 1-3")) +(1 | ID), data = dplyr::filter(lab_long, Timepoint != "Baseline"))
+summary(m_phase)
+
+coef_phase <- summary(m_phase)$coefficients[2, ]
+```
+
+```{r, fig.width=9, fig.height=6, out.width="100%"}
+ggplot(dplyr::filter(lab_long, Timepoint != "Baseline"),
+       aes(x = ifelse(Timepoint %in% c("Week 1", "Week 2", "Month 1-3"), "Early", "Late"),
+           y = NTproBNP)) +
+  geom_boxplot(outlier.shape = NA, width = 0.5) +
+  geom_point(aes(fill = Timepoint), shape = 21, size = 2.5, color = "black",
+             position = position_jitter(width = 0.1, height = 0)) +
+  scale_fill_manual(values = ann_colors$Timepoint) +
+  scale_y_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE)) +
+  theme_classic() +
+  theme(legend.text = element_text(size = 12),
+        legend.title = element_text(size = 13),
+        legend.key.size = unit(0.8, "cm")) +
+  guides(fill = guide_legend(override.aes = list(size = 4))) +
+  labs(x = NULL, y = "NTproBNP (log, ng/l)", caption="*Intercept early phase: 5800 ng/l, mean in the late phase 940 ng/l") +
+  annotate("text", x = -Inf, y = Inf,
+           label = paste0("\nmixed model p ",ifelse(coef_phase["Pr(>|t|)"] < 0.001, "< 0.001",
+                                 paste("=", signif(coef_phase["Pr(>|t|)"], 2)))),
+           hjust = -0.015,vjust = 0.5, size = 4)
+```
