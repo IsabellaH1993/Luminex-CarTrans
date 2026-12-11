@@ -287,7 +287,8 @@ late_stat %>%
   geom_point(aes(fill = FDR < 0.05), shape = 21, size = 3.5, color = "black") +
   scale_fill_manual(values = c(`TRUE` = "darkred", `FALSE` = "grey70")) +
   theme_classic() +
-  labs(x = expression(Log[2]~"fold change (Rejection / No rejection)"), y = NULL)
+  theme(plot.title = element_text(hjust = 0.5)) +
+  labs(title = "Log2 fold changes late phase", x = expression(Log[2]~"fold change (Rejection / No rejection)"), y = NULL)
 ```
 # Correlation with cardiac damage/stress markers
 ```{r import lab excel}
@@ -485,6 +486,295 @@ table_matched <- table_matched %>%
         
       # Scatter plot with regression line
         plot <- ggplot(table_matched, aes(x = .data[[p]], y = .data[[lab_param]])) +
+                geom_point(aes(fill = Timepoint), shape = 21, size = 2.5, color = "black",
+                           position = position_jitter(width = 0.05, height = 0)) +
+                geom_smooth(method = "lm", se = TRUE, color = "black") +
+                scale_fill_manual(values = ann_colors$Timepoint) +
+                scale_x_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE),
+                              expand = c(0.05, 0)) +
+                scale_y_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE)) +
+                theme_classic() +
+                theme(plot.subtitle = element_text(size = 11),
+                legend.title = element_text(size = 13),
+                legend.key.size = unit(0.8, "cm")) +
+                  guides(fill = guide_legend(override.aes = list(size = 4))) +
+                  labs(x = analyte_labels[[p]], y = lab_label, subtitle = lbl)
+        
+      # Store each plot
+        plots_list[[p]] <- plot
+
+  }
+
+# Combine plots to a panel
+  panel <- ggarrange(plotlist = plots_list, ncol = 2, nrow = 2,
+                     common.legend = TRUE, legend = "right")
+      
+  print(panel)
+```
+# Correlation of cardiac damage markers in rejection episodes
+
+```{r}
+table_matched_Rejection <- table_matched%>%filter(Rejection == "Rejection") %>%
+  droplevels()
+```
+
+```{r NTproBNP correlation rejection, warning=FALSE, fig.height=10, fig.width=18}
+
+# Define lab parameter (y axis)
+  lab_param <- "NTproBNP"
+  lab_label <- "NTproBNP (log ng/l)"
+
+# Define Luminex analytes (x axis)
+  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "IL6", "HGF", "IL7", "IL9")
+  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "IL6 (log pg/ml)", "HGF (log pg/ml)", "IL7 (log pg/ml)", "IL9 (log pg/ml)")
+  names(analyte_labels) <- analytes
+
+# Create list for plots
+  plots_list <- list()
+
+# Loop Correlation Plot
+  for (p in analytes) 
+    
+    {
+  
+      # Compute Spearman correlation
+        cor_test <- cor.test(table_matched_Rejection[[p]], table_matched_Rejection[[lab_param]], method = "spearman")
+        
+        # Mixed model: adjusted for timepoint and patient
+        fit <- lmer(as.formula(paste0("log10(", lab_param, ") ~ log10(", p, ") + Timepoint + (1 | Study_ID)")), data = table_matched)
+        coef_adj <- summary(fit)$coefficients[2, ]
+  
+      # Define x axis margins and breaks
+        max_x <- max(table_matched_Rejection[[p]], na.rm = TRUE) * 1.1
+        min_x <- min(table_matched_Rejection[[p]], na.rm = TRUE)
+        max_log10_limit <- 10^(ceiling(log10(max_x)))
+        min_log10_limit <- 10^(floor(log10(min_x)))
+        x_breaks <- 10^(seq(log10(min_log10_limit), log10(max_log10_limit), by = 1))
+  
+        
+      # Subtitel 
+        lbl <- paste0("rho = ", round(cor_test$estimate, 2),
+              "\nadjusted p", ifelse(coef_adj["Pr(>|t|)"] < 0.001, "< 0.001",
+                                     paste("=", signif(coef_adj["Pr(>|t|)"], 2))))
+      # Scatter plot with regression line
+        plot <- ggplot(table_matched_Rejection, aes(x = .data[[p]], y = .data[[lab_param]])) +
+                geom_point(aes(fill = Timepoint), shape = 21, size = 2.5, color = "black",
+                           position = position_jitter(width = 0.05, height = 0)) +
+                geom_smooth(method = "lm", se = TRUE, color = "black") +
+                scale_fill_manual(values = ann_colors$Timepoint) +
+                scale_x_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE),
+                              expand = c(0.05, 0)) +
+                scale_y_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE)) +
+                theme_classic() +
+                theme(plot.subtitle = element_text(size = 11),
+                legend.title = element_text(size = 13),
+                legend.key.size = unit(0.8, "cm")) +
+                  guides(fill = guide_legend(override.aes = list(size = 4))) +
+                  labs(x = analyte_labels[[p]], y = lab_label, subtitle = lbl)
+        
+      # Store each plot
+        plots_list[[p]] <- plot
+
+  }
+
+# Combine plots to a panel
+  panel <- ggarrange(plotlist = plots_list, ncol = 2, nrow = 2,
+                     common.legend = TRUE, legend = "right")
+      
+  print(panel)
+```
+```{r Troponin correlation rejection, warning=FALSE, fig.height=10, fig.width=18}
+
+
+# Define lab parameter (y axis)
+  lab_param <- "TropT"
+  lab_label <- "Troponin (log ng/l)"
+
+# Define Luminex analytes (x axis)
+  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "IL6", "HGF", "IL7", "IL9")
+  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "IL6 (log pg/ml)", "HGF (log pg/ml)", "IL7 (log pg/ml)", "IL9 (log pg/ml)")
+  names(analyte_labels) <- analytes
+
+# Order Timepoints
+table_matched_Rejection <- table_matched_Rejection %>%
+  mutate(Timepoint = factor(Timepoint, levels = c("Baseline", "Week 1", "Week 2", "Month 1-3","Month 4-6", "Month 12", "Rejection Context")),
+         across(all_of(c(analytes, lab_param)), ~ as.numeric(.x)))
+
+# Create list for plots
+  plots_list <- list()
+
+# Loop Correlation Plot
+  for (p in analytes) 
+    
+    {
+  
+      # Compute Spearman correlation
+        cor_test <- cor.test(table_matched_Rejection[[p]], table_matched_Rejection[[lab_param]], method = "spearman")
+        
+        # Mixed model: adjusted for timepoint and patient
+        fit <- lmer(as.formula(paste0("log10(", lab_param, ") ~ log10(", p, ") + Timepoint + (1 | Study_ID)")), data = table_matched)
+        coef_adj <- summary(fit)$coefficients[2, ]
+  
+      # Define x axis margins and breaks
+        max_x <- max(table_matched_Rejection[[p]], na.rm = TRUE) * 1.1
+        min_x <- min(table_matched_Rejection[[p]], na.rm = TRUE)
+        max_log10_limit <- 10^(ceiling(log10(max_x)))
+        min_log10_limit <- 10^(floor(log10(min_x)))
+        x_breaks <- 10^(seq(log10(min_log10_limit), log10(max_log10_limit), by = 1))
+  
+        
+      # Subtitel 
+        lbl <- paste0("rho = ", round(cor_test$estimate, 2),
+              "\nadjusted p", ifelse(coef_adj["Pr(>|t|)"] < 0.001, "< 0.001",
+                                     paste("=", signif(coef_adj["Pr(>|t|)"], 2))))
+        
+      # Scatter plot with regression line
+        plot <- ggplot(table_matched_Rejection, aes(x = .data[[p]], y = .data[[lab_param]])) +
+                geom_point(aes(fill = Timepoint), shape = 21, size = 2.5, color = "black",
+                           position = position_jitter(width = 0.05, height = 0)) +
+                geom_smooth(method = "lm", se = TRUE, color = "black") +
+                scale_fill_manual(values = ann_colors$Timepoint) +
+                scale_x_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE),
+                              expand = c(0.05, 0)) +
+                scale_y_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE)) +
+                theme_classic() +
+                theme(plot.subtitle = element_text(size = 11),
+                legend.title = element_text(size = 13),
+                legend.key.size = unit(0.8, "cm")) +
+                  guides(fill = guide_legend(override.aes = list(size = 4))) +
+                  labs(x = analyte_labels[[p]], y = lab_label, subtitle = lbl)
+        
+      # Store each plot
+        plots_list[[p]] <- plot
+
+  }
+
+# Combine plots to a panel
+  panel <- ggarrange(plotlist = plots_list, ncol = 2, nrow = 2,
+                     common.legend = TRUE, legend = "right")
+      
+  print(panel)
+```
+
+# Correlation of cardiac damage markers in rejection episodes
+
+```{r}
+table_matched_NoRejection <- table_matched%>%filter(Rejection == "No rejection") %>%
+  droplevels()
+```
+
+```{r NTproBNP correlation no rejection, warning=FALSE, fig.height=10, fig.width=18}
+
+# Define lab parameter (y axis)
+  lab_param <- "NTproBNP"
+  lab_label <- "NTproBNP (log ng/l)"
+
+# Define Luminex analytes (x axis)
+  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "IL6", "HGF", "IL7", "IL9")
+  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "IL6 (log pg/ml)", "HGF (log pg/ml)", "IL7 (log pg/ml)", "IL9 (log pg/ml)")
+  names(analyte_labels) <- analytes
+
+# Create list for plots
+  plots_list <- list()
+
+# Loop Correlation Plot
+  for (p in analytes) 
+    
+    {
+  
+      # Compute Spearman correlation
+        cor_test <- cor.test(table_matched_NoRejection[[p]], table_matched_NoRejection[[lab_param]], method = "spearman")
+        
+        # Mixed model: adjusted for timepoint and patient
+        fit <- lmer(as.formula(paste0("log10(", lab_param, ") ~ log10(", p, ") + Timepoint + (1 | Study_ID)")), data = table_matched)
+        coef_adj <- summary(fit)$coefficients[2, ]
+  
+      # Define x axis margins and breaks
+        max_x <- max(table_matched_NoRejection[[p]], na.rm = TRUE) * 1.1
+        min_x <- min(table_matched_NoRejection[[p]], na.rm = TRUE)
+        max_log10_limit <- 10^(ceiling(log10(max_x)))
+        min_log10_limit <- 10^(floor(log10(min_x)))
+        x_breaks <- 10^(seq(log10(min_log10_limit), log10(max_log10_limit), by = 1))
+  
+        
+      # Subtitel 
+        lbl <- paste0("rho = ", round(cor_test$estimate, 2),
+              "\nadjusted p", ifelse(coef_adj["Pr(>|t|)"] < 0.001, "< 0.001",
+                                     paste("=", signif(coef_adj["Pr(>|t|)"], 2))))
+      # Scatter plot with regression line
+        plot <- ggplot(table_matched_NoRejection, aes(x = .data[[p]], y = .data[[lab_param]])) +
+                geom_point(aes(fill = Timepoint), shape = 21, size = 2.5, color = "black",
+                           position = position_jitter(width = 0.05, height = 0)) +
+                geom_smooth(method = "lm", se = TRUE, color = "black") +
+                scale_fill_manual(values = ann_colors$Timepoint) +
+                scale_x_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE),
+                              expand = c(0.05, 0)) +
+                scale_y_log10(labels = function(y) format(y, scientific = FALSE, trim = TRUE)) +
+                theme_classic() +
+                theme(plot.subtitle = element_text(size = 11),
+                legend.title = element_text(size = 13),
+                legend.key.size = unit(0.8, "cm")) +
+                  guides(fill = guide_legend(override.aes = list(size = 4))) +
+                  labs(x = analyte_labels[[p]], y = lab_label, subtitle = lbl)
+        
+      # Store each plot
+        plots_list[[p]] <- plot
+
+  }
+
+# Combine plots to a panel
+  panel <- ggarrange(plotlist = plots_list, ncol = 2, nrow = 2,
+                     common.legend = TRUE, legend = "right")
+      
+  print(panel)
+```
+```{r Troponin correlation no rejection, warning=FALSE, fig.height=10, fig.width=18}
+
+
+# Define lab parameter (y axis)
+  lab_param <- "TropT"
+  lab_label <- "Troponin (log ng/l)"
+
+# Define Luminex analytes (x axis)
+  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "IL6", "HGF", "IL7", "IL9")
+  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "IL6 (log pg/ml)", "HGF (log pg/ml)", "IL7 (log pg/ml)", "IL9 (log pg/ml)")
+  names(analyte_labels) <- analytes
+
+# Order Timepoints
+table_matched_NoRejection <- table_matched_NoRejection %>%
+  mutate(Timepoint = factor(Timepoint, levels = c("Baseline", "Week 1", "Week 2", "Month 1-3","Month 4-6", "Month 12", "Rejection Context")),
+         across(all_of(c(analytes, lab_param)), ~ as.numeric(.x)))
+
+# Create list for plots
+  plots_list <- list()
+
+# Loop Correlation Plot
+  for (p in analytes) 
+    
+    {
+  
+      # Compute Spearman correlation
+        cor_test <- cor.test(table_matched_NoRejection[[p]], table_matched_NoRejection[[lab_param]], method = "spearman")
+        
+        # Mixed model: adjusted for timepoint and patient
+        fit <- lmer(as.formula(paste0("log10(", lab_param, ") ~ log10(", p, ") + Timepoint + (1 | Study_ID)")), data = table_matched)
+        coef_adj <- summary(fit)$coefficients[2, ]
+  
+      # Define x axis margins and breaks
+        max_x <- max(table_matched_NoRejection[[p]], na.rm = TRUE) * 1.1
+        min_x <- min(table_matched_NoRejection[[p]], na.rm = TRUE)
+        max_log10_limit <- 10^(ceiling(log10(max_x)))
+        min_log10_limit <- 10^(floor(log10(min_x)))
+        x_breaks <- 10^(seq(log10(min_log10_limit), log10(max_log10_limit), by = 1))
+  
+        
+      # Subtitel 
+        lbl <- paste0("rho = ", round(cor_test$estimate, 2),
+              "\nadjusted p", ifelse(coef_adj["Pr(>|t|)"] < 0.001, "< 0.001",
+                                     paste("=", signif(coef_adj["Pr(>|t|)"], 2))))
+        
+      # Scatter plot with regression line
+        plot <- ggplot(table_matched_NoRejection, aes(x = .data[[p]], y = .data[[lab_param]])) +
                 geom_point(aes(fill = Timepoint), shape = 21, size = 2.5, color = "black",
                            position = position_jitter(width = 0.05, height = 0)) +
                 geom_smooth(method = "lm", se = TRUE, color = "black") +

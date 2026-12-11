@@ -232,7 +232,7 @@ table_lab <- table_lab %>%
 
 # NTproBNP
 
-```{r NTproBNP correlation, warning=FALSE, fig.height=10, fig.width=18}
+```{r NTproBNP correlation, warning=FALSE, fig.height=18, fig.width=20, out.width="100%"}
 # Match Luminex and lab data per patient and visit
   table_corr <- inner_join(table_lum_CarTrans_imp, table_lab,
                            by = c("Study_ID", "Visit"))
@@ -241,8 +241,8 @@ table_lab <- table_lab %>%
   lab_label <- "NTproBNP (log ng/l)"
 
 # Define Luminex analytes (x axis)
-  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "CCL20", "HGF")
-  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "CCL20 (log pg/ml)", "HGF (log pg/ml)")
+  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "CCL20", "HGF", "IL1ra", "IL6")
+  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "CCL20 (log pg/ml)", "HGF (log pg/ml)", "Il1ra (log pg/ml)", "Il6 (log pg/ml)")
   names(analyte_labels) <- analytes
 
 # Order Timepoints
@@ -308,14 +308,15 @@ table_corr <- table_corr %>%
 
 # CRP
 
-```{r CRP correlation, warning=FALSE, fig.height=10, fig.width=15}
+```{r CRP correlation, warning=FALSE, fig.height=18, fig.width=20, out.width="100%"}
 # Define lab parameter (y axis)
   lab_param <- "CRP"
   lab_label <- "CRP (log ng/l)"
 
 # Define Luminex analytes (x axis)
-  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "CCL20", "HGF")
-  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "CCL20 (log pg/ml)", "HGF (log pg/ml)")
+# Define Luminex analytes (x axis)
+  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "CCL20", "HGF", "IL1ra", "IL6")
+  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "CCL20 (log pg/ml)", "HGF (log pg/ml)", "Il1ra (log pg/ml)", "Il6 (log pg/ml)")
   names(analyte_labels) <- analytes
   
 # Remove NA
@@ -382,7 +383,7 @@ table_corr <- table_corr %>%
 
 # TropT
 
-```{r, warning=FALSE, fig.height=10, fig.width=18}
+```{r, warning=FALSE, fig.height=18, fig.width=20, out.width="100%"}
 # Using a linear model with adjustment/coefficients: timepoint and patient
 
 
@@ -391,8 +392,9 @@ table_corr <- table_corr %>%
   lab_label <- "Troponin T (log ng/l)"
 
 # Define Luminex analytes (x axis)
-  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "CCL20", "HGF")
-  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "CCL20 (log pg/ml)", "HGF (log pg/ml)")
+# Define Luminex analytes (x axis)
+  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "CCL20", "HGF", "IL1ra", "IL6")
+  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "CCL20 (log pg/ml)", "HGF (log pg/ml)", "Il1ra (log pg/ml)", "Il6 (log pg/ml)")
   names(analyte_labels) <- analytes
 
 # Create list for plots
@@ -470,13 +472,14 @@ Testing for monotonous correlation ACR 0 - ACR 1R - ACR 2R - ACR 3R
 
 Caviat: Spearman assumes independent tests!
 
-```{r, fig.height=8, fig.width=10}
+```{r, fig.height=18, fig.width=20, out.width="100%"}
 # Correlation overall between pathological grading and target analytes
 table_lum_CarTrans_imp$CXCL10 <- as.numeric(gsub(",", ".", table_lum_CarTrans_imp$CXCL10))
 
 # Define Luminex analytes (y axis)
-  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "CCL20", "HGF")
-  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "CCL20 (log pg/ml)", "HGF (log pg/ml)")
+# Define Luminex analytes (x axis)
+  analytes <- c("PD_L1", "CXCL10", "IL2R", "Grem2", "CCL20", "HGF", "IL1ra", "IL6")
+  analyte_labels <- c("PD L1 (log pg/ml)", "CXCL10 (log pg/ml)", "IL2R (log pg/ml)", "Grem2 (log pg/ml)", "CCL20 (log pg/ml)", "HGF (log pg/ml)", "Il1ra (log pg/ml)", "Il6 (log pg/ml)")
   names(analyte_labels) <- analytes
 
 # Create list for plots
@@ -534,7 +537,7 @@ table_lum_CarTrans_imp <- table_lum_CarTrans_imp %>%
 table(table_lum_CarTrans_imp$Rejection)
 ```
 
-```{r, fig.height=8, fig.width=10}
+```{r, fig.height=18, fig.width=20, out.width="100%"}
 # Correlation over all visits 
 plots_list <- list()
 
