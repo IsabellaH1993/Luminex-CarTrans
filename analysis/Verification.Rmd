@@ -1,0 +1,148 @@
+---
+title: "Verification"
+author: "I. Hanka"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r clean environment, echo=FALSE}
+rm(list = ls())
+```
+
+```{r load libraries, echo=FALSE, warning=FALSE, message=FALSE}
+library(readxl)
+library(writexl)
+library (data.table)
+library(table1)
+library(tableone)
+library(flextable)
+library(magrittr)
+library(stringr)
+library(tidyr)
+library(dplyr)
+library(sjPlot)
+library(sjlabelled)
+library(data.table) 
+library(ggplot2)
+library(gplots)
+library(ggbeeswarm)
+library(pheatmap)
+library(RColorBrewer)
+library(here)
+library(officer)
+library(boot)
+library(purrr)
+library(patchwork)
+#Statistics
+library(lme4)
+library(lmerTest)
+```
+
+```{r define path}
+#herre::here() #check folder path
+basedir <- here()
+```
+
+```{r import excel}
+# Import excel file
+table_verification <- openxlsx::read.xlsx(file.path(basedir,"data", "PDL1_CD25_Verification.xlsx"), na.strings = c("NA", "na", ""))
+
+# Filter out unmeasured samples
+table_verification <- table_verification %>%
+  filter(!Study_ID %in% c("CarTrans-Long-01", "CarTrans-Long-02", "CarTrans-Long-03", "CarTrans-Long-04","CarTrans-Long-05","CarTrans-Long-06", "CarTrans-Long-07","CarTrans-Long-08", "CarTrans-Long-09", "CarTrans-Long-10","CarTrans-Long-11", "CarTrans-Long-12","CarTrans-Long-13", "CarTrans-Long-14","CarTrans-Long-15", "CarTrans-Long-16","CarTrans-Long-17", "CarTrans-Long-18", "CarTrans-Long-19", "CarTrans-Long-20", "CarTrans-Long-22", "CarTrans-Long-23", "CarTrans-Long-24", "CarTrans-Long-25", "CarTrans-Long-26", "CarTrans-Long-27", "CarTrans-Long-28", "CarTrans-Long-29", "CarTrans-Long-30", "CarTrans-Long-31", "CarTrans-Long-32", "CarTrans-Long-33", "CarTrans-Long-34", "CarTrans-Long-35", "CarTrans-Long-36", "CarTrans-Long-38", "CarTrans-Long-39", "CarTrans-Long-40", "CarTrans-Long-41", "CarTrans-Long-42","CarTrans-Long-43", "CarTrans-Long-44", "CarTrans-Long-45", "CarTrans-Long-47","CarTrans-Long-51", "CarTrans-Healthy-01", "CarTrans-Healthy-07", "CarTrans-Healthy-08", "CarTrans-Healthy-09", "CarTrans-Healthy-10", "CarTrans-Healthy-11", "CarTrans-Healthy-12", "CarTrans-Healthy-13", "CarTrans-Healthy-14", "CarTrans-Healthy-15", "CarTrans-Healthy-16", "CarTrans-Healthy-17", "CarTrans-Healthy-18", "CarTrans-Healthy-19", "CarTrans-Healthy-20", "CarTrans-Healthy-21", "CarTrans-Healthy-22", "CarTrans-Healthy-23", "CarTrans-Healthy-24", "CarTrans-Healthy-25", "CarTrans-Healthy-26", "CarTrans-Healthy-27", "CarTrans-Healthy-28", "CarTrans-Healthy-29", "CarTrans-Healthy-30", "CarTrans-Healthy-32", "CarTrans-Healthy-33", "CarTrans-Healthy-34", "CarTrans-Healthy-35", "CarTrans-Healthy-36", "CarTrans-Healthy-37", "CarTrans-Healthy-38", "CarTrans-Healthy-39","CarTrans-Healthy-40", "CarTrans-Healthy-41", "CarTrans-Healthy-42", "CarTrans-Healthy-43", "CarTrans-Healthy-44", "CarTrans-Healthy-45", "CarTrans-Healthy-46", "CarTrans-Healthy-47", "CarTrans-Healthy-48","CarTrans-Healthy-49", "CarTrans-Healthy-50")) 
+
+# Clean specific unmeasured samples
+table_verification <- table_verification  %>%
+  filter(!(Study_ID == "CarTrans-Long-48" & Visit == "V5"|
+           Study_ID == "CarTrans-Long-49" & Visit == "V5"|
+           Study_ID == "CarTrans-Long-50" & Visit == "V2"|
+           Study_ID == "CarTrans-Long-50" & Visit == "V3"|
+           Study_ID == "CarTrans-Long-50" & Visit == "V4"|
+           Study_ID == "CarTrans-Long-50" & Visit == "V5"
+           ))
+```
+
+```{r}
+# Rename visits in overall table
+table_verification <- table_verification %>%
+  mutate(
+    Visit = as.character(Visit),
+    Visit = case_when(
+    Visit == "Healthy" ~ "Healthy",
+    Visit == "V0" ~ "Baseline",
+    Visit == "V1" ~ "Week 1",
+    Visit == "V2" ~ "Week 2",
+    Visit == "V3" ~ "Month 1-3",
+    Visit == "V4" ~ "Month 4-6",
+    Visit == "V5" ~ "Month 12",
+    grepl("^VX", Visit) ~ Visit, #keep different X timepoints to not create duplicates
+    TRUE~Visit
+    ),
+    Visit = factor(Visit,levels = c("Healthy","Baseline","Week 1","Week 2","Month 1-3","Month 4-6","Month 12", "VX1", "VX2", "VX3", "VX4")) 
+  )
+
+# Assign unique sample IDs for each study ID
+table_verification <- table_verification %>%
+  mutate(Sample_ID = paste(Study_ID, Visit, sep = "_"))
+
+# Create annotation table
+table_verification <- table_verification %>%
+  mutate(Timepoint= case_when(grepl("^VX", Visit) ~ "Rejection Context",TRUE ~ Visit))
+
+
+table_verification$Timepoint = factor(table_verification$Timepoint,levels = c("Healthy","Baseline","Week 1","Week 2","Month 1-3","Month 4-6","Month 12", "Rejection Context")) 
+
+```
+
+# PDL1
+```{r}
+pdl1_long <- table_verification %>%
+  select(Study_ID, Visit, Timepoint, Sample_ID, PDL1_Luminex, PDL1_ELISA) %>%
+  pivot_longer(c(PDL1_Luminex, PDL1_ELISA),
+               names_to = "Method", names_prefix = "PDL1_",
+               values_to = "PDL1") %>%
+  filter(!is.na(PDL1))
+```
+
+## Boxplot comparison
+
+```{r, fig.width=10, fig.height=8}
+p_box <- ggplot(pdl1_long, aes(Method, PDL1)) +
+  geom_boxplot(outlier.shape = NA, width = 0.5) +
+  geom_line(aes(group = Sample_ID), colour = "grey70", alpha = 0.5) +
+  geom_point(aes(colour = Method), size = 1.5, alpha = 0.7) +
+  scale_y_log10() +
+  labs(x = NULL, y = "PD-L1 (pg/mL)",
+       title = "PD-L1: Luminex vs ELISA") +
+  theme_bw() +
+  theme(legend.position = "none")
+
+print (p_box)
+```
+```{r, fig.width=10, fig.height=6, out.width="100%"}
+p_kin <- table_verification %>%
+  filter(!is.na(PDL1_ELISA)) %>%
+  ggplot(aes(Timepoint, PDL1_ELISA)) +
+  geom_boxplot(outlier.shape = NA, fill = "lightblue") +
+  geom_jitter(width = 0.2, alpha = 0.4) +
+  labs(x = NULL, y = "PD-L1 ELISA (pg/mL)", title = "PD-L1 ELISA") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+print (p_kin)
+```
+```{r, fig.width=20, fig.height=15, out.width="100%", warning=FALSE}
+p_pat <- pdl1_long %>%
+  ggplot(aes(Visit, PDL1, colour = Method, group = Method)) +
+  geom_line() +
+  geom_point(size = 2) +
+  facet_wrap(~ Study_ID, scales = "free") +
+  labs(x = NULL, y = "PD-L1 (pg/mL)", colour = NULL,
+       title = "PD-L1 per patient: Luminex vs ELISA") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom")
+
+print (p_pat)
+```
+
