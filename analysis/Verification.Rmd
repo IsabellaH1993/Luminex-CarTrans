@@ -146,3 +146,60 @@ p_pat <- pdl1_long %>%
 print (p_pat)
 ```
 
+# CD25/Il2Ralpha
+```{r}
+il2r_long <- table_verification %>%
+  select(Study_ID, Visit, Timepoint, Sample_ID, IL2R_Luminex, IL2R_ELISA) %>%
+  pivot_longer(c(IL2R_Luminex, IL2R_ELISA),
+               names_to = "Method", names_prefix = "IL2R_",
+               values_to = "IL2R") %>%
+  filter(!is.na(IL2R))
+```
+
+## Boxplot comparison
+
+```{r, fig.width=10, fig.height=8}
+p_box <- ggplot(il2r_long, aes(Method, IL2R)) +
+  geom_boxplot(outlier.shape = NA, width = 0.5) +
+  geom_line(aes(group = Sample_ID), colour = "grey70", alpha = 0.5) +
+  geom_point(aes(colour = Method), size = 1.5, alpha = 0.7) +
+  scale_y_log10() +
+  labs(x = NULL, y = "IL2Ralpha (pg/mL)",
+       title = "IL2Ralpha: Luminex vs ELISA") +
+  theme_bw() +
+  theme(legend.position = "none")
+
+print (p_box)
+```
+
+
+
+```{r, fig.width=10, fig.height=6, out.width="100%"}
+p_kin <- table_verification %>%
+  filter(!is.na(IL2R_ELISA)) %>%
+  ggplot(aes(Timepoint, IL2R_ELISA)) +
+  geom_boxplot(outlier.shape = NA, fill = "coral") +
+  geom_jitter(width = 0.2, alpha = 0.4) +
+  labs(x = NULL, y = "IL2Ralpha ELISA (pg/mL)", title = "IL2Ralpha ELISA") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+print (p_kin)
+```
+
+
+
+```{r, fig.width=20, fig.height=15, out.width="100%", warning=FALSE}
+p_pat <- il2r_long %>%
+  ggplot(aes(Visit, IL2R, colour = Method, group = Method)) +
+  geom_line() +
+  geom_point(size = 2) +
+  facet_wrap(~ Study_ID, scales = "free") +
+  labs(x = NULL, y = "IL2R (pg/mL)", colour = NULL,
+       title = "IL2R per patient: Luminex vs ELISA") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom")
+
+print (p_pat)
+```
